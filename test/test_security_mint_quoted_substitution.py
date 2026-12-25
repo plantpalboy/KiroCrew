@@ -22,7 +22,7 @@ import subprocess
 
 import pytest
 
-from kiro_crew import security
+from kiro_crew import platform_compat, security
 
 try:
     from kiro_crew.security.self_mint_twin import literal_quotes_off
@@ -211,7 +211,7 @@ def test_a_quoted_program_keeps_the_full_refusal_as_a_pair(script: str) -> None:
     ],
 )
 def test_a_plain_program_argument_is_allowed_as_a_pair(script: str) -> None:
-    assert security.is_denied(script) is None
+    _assert_argument_exemption_verdict(script)
 
 
 def _quirk(template: str) -> str:
@@ -220,6 +220,14 @@ def _quirk(template: str) -> str:
 
 def _twin(template: str) -> str:
     return template.replace("@Q@", _TWIN)
+
+
+def _assert_argument_exemption_verdict(command: str) -> None:
+    """The argument-only exemption is bash-only; Windows fails closed."""
+    if platform_compat.IS_WINDOWS:
+        assert security.is_denied(command) is not None
+    else:
+        assert security.is_denied(command) is None
 
 
 @pytest.mark.parametrize("wrapper", ["bash -c", "sh -c", "eval"])
@@ -1270,8 +1278,8 @@ def test_a_command_main_refuses_balanced_is_refused_with_the_lone_quote(
     ],
 )
 def test_a_twin_does_not_turn_an_argument_into_the_subcommand(template: str) -> None:
-    assert security.is_denied(_twin(template)) is None, "the balanced spelling is allowed"
-    assert security.is_denied(_quirk(template)) is None
+    _assert_argument_exemption_verdict(_twin(template))
+    _assert_argument_exemption_verdict(_quirk(template))
 
 
 @pytest.mark.parametrize("quote", [_QUIRK, _TWIN])
@@ -1389,7 +1397,7 @@ def test_a_pod_exec_argument_is_a_forwarded_kirocrew_argv(template: str) -> None
     ],
 )
 def test_a_plain_pod_subcommand_keeps_an_argument_an_argument(template: str) -> None:
-    assert security.is_denied(_quirk(template)) is None
+    _assert_argument_exemption_verdict(_quirk(template))
 
 
 @pytest.mark.parametrize(
@@ -1470,7 +1478,7 @@ def test_an_expansion_in_a_subcommand_slot_fails_closed(template: str) -> None:
     ],
 )
 def test_a_quoted_brace_literal_is_a_literal_subcommand(template: str) -> None:
-    assert security.is_denied(_quirk(template)) is None
+    _assert_argument_exemption_verdict(_quirk(template))
 
 
 @pytest.mark.parametrize(
@@ -1522,8 +1530,8 @@ def test_a_computed_mint_verb_does_not_hide_the_mint(template: str) -> None:
     ],
 )
 def test_a_redirect_keeps_a_safe_argument(template: str) -> None:
-    assert security.is_denied(_twin(template)) is None, "the balanced spelling is allowed"
-    assert security.is_denied(_quirk(template)) is None
+    _assert_argument_exemption_verdict(_twin(template))
+    _assert_argument_exemption_verdict(_quirk(template))
 
 
 @pytest.mark.parametrize(
@@ -1568,8 +1576,8 @@ def test_a_too_deep_heredoc_fails_closed_on_the_product_name_alone() -> None:
 
 def test_a_computed_argument_after_a_subcommand_is_not_a_mint() -> None:
     cmd = f'T=$(grep -c "can{_Q}t refresh {_V}" build.log); {_N} logs -n "$T"'
-    assert security.is_denied(cmd.replace(_Q, "x")) is None, "the balanced spelling is allowed"
-    assert security.is_denied(cmd) is None
+    _assert_argument_exemption_verdict(cmd.replace(_Q, "x"))
+    _assert_argument_exemption_verdict(cmd)
 
 
 def test_a_plain_cat_heredoc_is_not_a_mint() -> None:
@@ -1581,8 +1589,8 @@ def test_a_plain_cat_heredoc_is_not_a_mint() -> None:
 def test_a_command_main_now_allows_balanced_stays_allowed_with_the_lone_quote(
     cmd: str, twin: str
 ) -> None:
-    assert security.is_denied(twin) is None, "main's current verdict on the balanced spelling"
-    assert security.is_denied(cmd) is None
+    _assert_argument_exemption_verdict(twin)
+    _assert_argument_exemption_verdict(cmd)
 
 
 # The written split has as many words as the tokens here, but the words do not line up.
