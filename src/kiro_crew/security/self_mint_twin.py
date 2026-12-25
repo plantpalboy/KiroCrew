@@ -973,6 +973,7 @@ def _extra_shell_frames(
         source_commands: "list[object]",
         inherited: "dict[str, str]",
         shell: bool,
+        walk: bool = True,
     ) -> None:
         if not body or body in seen:
             return
@@ -983,7 +984,8 @@ def _extra_shell_frames(
         extra.append(body)
         extra_bound.append(_bind_frame_source(body, bindings))
         extra_shell.append(shell)
-        queue.append((body, bindings))
+        if walk:
+            queue.append((body, bindings))
         if body not in commands:
             commands[body] = list(read_commands(body, heredocs=True))
 
@@ -994,6 +996,10 @@ def _extra_shell_frames(
 
         masked = _mask_shell_frames(source)
         for nested, _tokens in _self_frames(masked)[1:]:
+            # The ordinary payload walk already read every nested frame below
+            # this one, so queueing it again re-reads the same suffix once per
+            # frame (quadratic in a never-closing substitution). Keep it in the
+            # frame list, but only walk payloads this pass discovers itself.
             add(
                 nested,
                 source,
@@ -1001,6 +1007,7 @@ def _extra_shell_frames(
                 source_commands,
                 inherited,
                 False,
+                walk=False,
             )
         for index, command in enumerate(source_commands):
             words = _frame_words(command)
