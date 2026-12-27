@@ -347,15 +347,13 @@ def test_a_reply_made_large_by_stored_bars_is_fitted_and_stays_whole_json(ledger
         assert entry["reported"] == {"summary": "opened", "pr": 7}
 
 
-def test_a_reply_is_fitted_to_the_smaller_budget_the_read_names(ledger):
-    """A read for a caller on KAS names a budget under that engine's cut, and the
-    reply that read feeds is fitted to it rather than to kiro-cli's."""
+def test_a_reply_is_fitted_to_the_smaller_cut_of_the_callers_engine(ledger, monkeypatch):
+    monkeypatch.setenv("KIROCREW_TOOL_REPLY_LIMIT", "29999")
     board, _reads = ledger
     ids = [f"it_0000001{n}" for n in range(4)]
     bar = {"kind": "pr_checks", "pr": "TBD", "note": "n" * 9_000}
     board["items"] = [_row(i, acceptance=bar, pr=7, summary="opened") for i in ids]
     board["accept_batch"] = {"items": []}
-    board["read_budget"] = 29_000
     text = _call("accept_eval", {})
     assert len(text) <= 29_000
     out = json.loads(text)
