@@ -51,6 +51,10 @@ from kiro_crew.constants import (
     _in_open_fence,
     _is_string_tag_line,
 )
+from kiro_crew.dashboard.gateway_notice import (
+    GATEWAY_NOTICE_BOT_CHAT_NOT_SAVED,
+    GATEWAY_NOTICE_CHAT_NOT_SAVED,
+)
 from kiro_crew.dashboard.slot_buffers import OPTION_ACTION_META_KEY, OPTION_ACTION_NOTE
 from kiro_crew.dashboard.system_notices import (
     is_file_changes_row,
@@ -360,6 +364,13 @@ def is_posted_note_row(row: Any) -> bool:
 #: A ``cls`` class list splits on ASCII whitespace only, as the DOM's does.
 _CLASS_LIST_SPLIT_RE = re.compile(r"[\t\n\f\r ]+")
 
+#: ``meta.notice`` of the rows that never mark a chat unread: nobody wrote in it.
+_NEVER_UNREAD_NOTICES = (
+    "session_recycled",
+    GATEWAY_NOTICE_CHAT_NOT_SAVED,
+    GATEWAY_NOTICE_BOT_CHAT_NOT_SAVED,
+)
+
 
 def summarize_rows(
     rows: Sequence[Any],
@@ -468,9 +479,9 @@ def summarize_rows(
             last_reply_ts = message.get("ts") or ""
         kind = msg_meta.get("kind") if isinstance(msg_meta, dict) else None
         failed = role == "error" and retry_kind not in (kind, message.get("kind"))
-        recycled = isinstance(msg_meta, dict) and msg_meta.get("notice") == "session_recycled"
+        quiet = isinstance(msg_meta, dict) and msg_meta.get("notice") in _NEVER_UNREAD_NOTICES
         # A prompt badges live only when mirrored from a channel, which the row does not record.
-        if not last_unread_ts and role != "user" and role not in transient_roles and not recycled:
+        if not last_unread_ts and role != "user" and role not in transient_roles and not quiet:
             last_unread_ts, unread_failed = message.get("ts") or "", failed
             # The row a turn's file changes ride on can follow its error row, so the
             # failure is read from the nearest older turn row.
