@@ -774,7 +774,7 @@ export default function CrewChatWindow({ target, onClose = closeCrewWindow }: { 
           scroller re-reads a reply on every flush that re-renders it, and the
           offscreen speaker headings with it. */}
       <TranscriptLiveRegion announcement={announcement} />
-      <div ref={scrollerRef} onScroll={noteScroll} className="absolute inset-0 overflow-y-auto pt-3" style={{ paddingBottom: dockInset, scrollPaddingBottom: dockInset }}>
+      <div ref={scrollerRef} data-keyboard-messages="" onScroll={noteScroll} className="absolute inset-0 overflow-y-auto pt-3" style={{ paddingBottom: dockInset, scrollPaddingBottom: dockInset }}>
       <div ref={contentRef} className="flex flex-col gap-1">
         <div className="px-4 flex flex-col gap-3">
           {/* No hand-off: the composer below may hold an unsent draft. */}
@@ -835,7 +835,7 @@ export default function CrewChatWindow({ target, onClose = closeCrewWindow }: { 
           `right: dockGutter` keeps the scroller's scrollbar column clear, so the
           composer's shelf fade, which spans this box, never paints over the
           thumb. */}
-      <div ref={dockRef} className="absolute left-0 bottom-0 pointer-events-none" style={{ right: dockGutter }} data-testid="crew-window-dock">
+      <div ref={dockRef} className="absolute left-0 bottom-0 pointer-events-none" style={{ right: dockGutter }} data-testid="crew-window-dock" data-keyboard-dock="">
         {/* The composer's own column, so a notice about a pick sits over the box
             and chip it is about. `empty:hidden` because the column is usually
             empty: left in flow it would still open its margin as a blank strip

@@ -1296,7 +1296,10 @@ export default function ChatPane({
 
         {/* The scroller (theming hook 'chat-container', overflow contract,
             sentinels/spacers) is ChatMessageList's virtualized mount — see
-            TranscriptScrollShell for the style contract it enforces. */}
+            TranscriptScrollShell for the style contract it enforces. Its box is
+            what keeps the messages below the header while the phone keyboard
+            moves them (useKeyboardChatViewport). */}
+        <div className="flex flex-col flex-1 min-h-0">
         <ChatProjectDirCtx.Provider value={paneProjectDir}>
           <ChatRunsHereCtx.Provider value={paneChatRunsHere}>
           <RunInTerminalOriginSlot.Provider value={slotKey}>
@@ -1435,6 +1438,7 @@ export default function ChatPane({
           </RunInTerminalOriginSlot.Provider>
           </ChatRunsHereCtx.Provider>
         </ChatProjectDirCtx.Provider>
+        </div>
         {/* Between the host band and the dock, so the header and the composer
             stay usable while the first page loads. */}
         {firstPageSkeleton && (
@@ -1462,7 +1466,7 @@ export default function ChatPane({
             No z-index on purpose: the dock paints over the scroller because
             it follows it in DOM order. `right: dockGutter` keeps the
             scrollbar column clear. */}
-        <div ref={dockRef} className="absolute left-0 bottom-0 pointer-events-none" style={{ right: dockGutter }} data-testid="composer-dock-root">
+        <div ref={dockRef} className="absolute left-0 bottom-0 pointer-events-none" style={{ right: dockGutter }} data-testid="composer-dock-root" data-keyboard-dock="">
         <JumpToBottomButton visible={!isAtBottom && messages.length > 0} onClick={scrollToBottom} unreadCount={unreadCount} />
 
         <div className="dock-inert" data-testid="composer-status-stack">

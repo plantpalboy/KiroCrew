@@ -37,28 +37,56 @@ replacement, and the fallback when `ResizeObserver` is unavailable.
 
 The main chat, split pane and crew window use `KeyboardChatViewport` on touch
 devices. Its outer slot follows native shell geometry; its inner height is the
-single keyboard boundary for BOTH transcript and composer. Lock that inner
-height on focus, before a native resize can clamp the transcript's scrollTop.
-An endpoint-only keyboard change of at least 80 CSS px gets a 200 ms
-non-bouncing Framer Motion tween. Small native animation steps continue directly;
-reduced motion and width changes apply the new height immediately. Round height
-to whole CSS pixels so it matches the scroller's clientHeight.
+single keyboard boundary for BOTH transcript and composer.
+
+**The inner box has a height of its own only while a field in it has focus or it
+is moving.** At rest the stylesheet sizes it, so a lost or late viewport event
+cannot leave a gap below the composer. While it is held above a keyboard, one
+250 ms check reads the viewport again, because iOS can close the keyboard with
+the field still focused and send no last event.
+
+**One layout per keyboard move.** A keyboard change of at least 80 CSS px lays the
+pane out once, at the taller of the two heights, and slides two elements with
+`translate` animations: `[data-keyboard-dock]` and `[data-keyboard-messages]`.
+When they arrive, the final height, the scroll offset and the end of the slide
+land in the same task. The curve is the iOS keyboard's own spring, and a change
+halfway carries on from the current position and speed. The list's parent clips
+it during the slide, so messages pass under the header and never over it; a new
+host must give the list a parent box that starts below its header. Small native
+animation steps continue directly; reduced motion and width changes apply the
+new height immediately.
+
+The slide follows what the scroller itself would do: a transcript at the bottom
+stays on the composer, a reader above the tail keeps their row still, and a chat
+too short to scroll moves only by what no longer fits. The hook writes
+`scrollTop` only where the height changes, to the offset the browser or the
+virtualizer would reach anyway.
+
+**A tap on the composer must not pan the page.** iOS scrolls the page up to show a
+focused field before it reports the keyboard. `utils/focusWithoutPan.ts` focuses
+the field while it is placed above the screen, inside the tap. It does so for the
+chat composer only. If the field does not take focus, the same tap goes on to the
+phone. If no keyboard follows, the next tap does. Either way the phone handles
+every later tap itself until the page is loaded again. The height of the
+last keyboard at this width is remembered, so the pane sets off with the keyboard
+instead of after it. A phone can lay the page out for the keyboard before it sends
+the event, so the hook also takes a large change of the slot's height as the
+keyboard. `useKeyboardViewportReset` must never undo a scroll at once
+while a field has focus: iOS adds that jump to its own running animation and the
+whole page drops, then slides back.
+
 With the keyboard open in portrait, reserve 20 CSS px below the shared viewport.
 Use screen orientation, not the keyboard-reduced viewport shape, to remove that
 clearance in landscape. Remove clearance on blur even if the page stays shorter
-after rotation; include that 20 px change in the closing tween so both composer
-and transcript stay aligned. Track viewport width changes separately from pane
-width changes, since rotation events can arrive in different frames. After blur,
-follow the page height and refresh the resting viewport height; an old landscape
-visual viewport must not keep a closed portrait chat half-height.
+after rotation. Track viewport width changes separately from pane width changes,
+since rotation events can arrive in different frames. After blur, follow the page
+height and refresh the resting viewport height; an old landscape visual viewport
+must not keep a closed portrait chat half-height.
 
 The context disables extra composer padding inside this viewport. A later shell
-resize cannot double-lift it or change the list's height independently. The virtualizer retains ownership of scrolling: following
-stays following, and a reader above the tail keeps their anchor. No row transforms
-or new scrollTop writes are involved. Pinch zoom releases the height override,
-and returning to normal scale restores keyboard sizing. Cleanup cancels the
-tween and releases the override. `useKeyboardChatViewport.test.tsx` covers these
-transitions; browser replay also mounts the real virtualizer and scroll shell.
+resize cannot double-lift it or change the list's height independently. Pinch zoom
+releases the height override, and returning to normal scale restores keyboard
+sizing. `useKeyboardChatViewport.test.tsx` covers these transitions.
 Standalone composers retain `useKeyboardLift` as their fallback, including the
 terminal's existing lift path.
 

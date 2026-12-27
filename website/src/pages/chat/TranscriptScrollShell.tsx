@@ -355,6 +355,8 @@ export default function TranscriptScrollShell({
       tabIndex={-1}
       // stable theming hook 'chat-container' — see website/docs/theming-contract.md
       className="chat-container"
+      // slides with the phone keyboard (useKeyboardChatViewport)
+      data-keyboard-messages=""
       style={{
         // Host geometry merges FIRST so the shell's own tokens below always
         // win: the scroll contract (overflow axes, anchoring, containment,
