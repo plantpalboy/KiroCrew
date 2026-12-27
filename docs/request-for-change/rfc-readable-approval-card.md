@@ -1,0 +1,145 @@
+---
+title: Readable approval card — say why it asked, what each step does, and what cannot be undone
+status: draft
+author: buluoray (drafted with an agent session)
+created: 2026-12-27
+last-audited: 2026-12-27
+audited-at: cf7d8abe828
+doc-pr: null
+implementation-prs: []
+tracking-issues: [57182]
+supersedes: []
+superseded-by: []
+---
+
+# RFC: Readable approval card
+
+Status: draft. Nothing is built and this document changes no code. Code references name symbols and were read at `cf7d8abe828`.
+
+## Summary
+
+A person approving a long shell command on a phone sees a wall of text. This RFC proposes that the card answer three questions first: why am I being asked, what will run, and what cannot be undone. The gateway answers them by parsing the real command and reading its own decision. No model writes them. The exact command stays one tap away.
+
+It changes what a card shows. It does not change which calls raise a card or what an approval allows.
+
+## Motivation
+
+buluoray, 2026-12-27, on a phone screenshot of a card: "这个命令人类怎么看得懂？系统能不能帮忙拆解成可读性强的格式甚至可视化？加上解释每个命令的含义？" (How can a person understand this command? Can the system break it into something readable, even visual, and explain each command?)
+
+The card was the one a Bot's chat shows for a worker's request (`CrewApprovalCards`). Four separate things made it unreadable:
+
+| What the person saw | Why |
+|---|---|
+| The command as bold running text with no line breaks | The full `CrewApprovalCard` prints `approval.tool` in a `<p>`. For this call the tool title was the whole command, so it was drawn as the tool's name, with newlines collapsed. The `<pre>` with the real input sits below it. |
+| A subtitle about pull request checks, unrelated to the command | The `task` line is the worker list's line: the worker's ledger summary, else its item title (`useCrewWorkerSummary`). It is the last progress report, written before this command existed. |
+| No reason for the card | The gate knows which rule set the chat's mode aside. The chat shows a line for some of them (`_declined_grant_notices`). The relayed card receives only `_card_marks`, which carries none of those lines ([#57182](https://github.com/kirodotdev/KiroCrew/issues/57182)). |
+| Buttons out of view | The stack's container is `max-h-[45vh] overflow-y-auto`, and the buttons follow the unbounded title. |
+
+### Why it asked although its owner uses YOLO
+
+The card does not say. From the code, YOLO set from a chat's menu reaches that chat only ([#57144](https://github.com/kirodotdev/KiroCrew/pull/57144), `chat_yolo_reaches`), so YOLO on a Bot's chat does not by itself cover a worker's chat. Some turns also take no grant at all (`turn_grant`, `turn_follows_chat_mode`). Which of these applied to the reported card was not read from a live log. A person cannot be expected to know these rules, so the card has to say which one applied.
+
+## Goals
+
+1. On a 390 px wide phone, without scrolling, a person sees why they are asked, how many steps there are, which cannot be undone, which the card could not read, and both buttons.
+2. Every statement in that view is derived from the bytes being approved, or from the gate's own decision.
+3. The exact command is reachable in one tap, with its line breaks.
+
+## Non-goals
+
+- Changing which calls ask, how often, or in which mode. The decision that [only the owner adds an approval card](../decisions/2026-12-22-only-the-owner-adds-an-approval-card.md) stands unchanged.
+- Judging a command "safe", or approving anything from the outline.
+- A full shell or Python interpreter. What the parser cannot read is shown as not read.
+- A model-written explanation (see Alternatives).
+
+## Design
+
+### Layout, top to bottom
+
+![Phone, dark](assets/approval-card-readable/phone-dark.png)
+
+1. **Who.** The name of the background chat that needs approval.
+2. **Why asked.** One gateway sentence from a fixed list, such as "This chat is not on YOLO or Trust", "This deletes cloud resources for good" or "A security rule stops this command". It links to the setting that controls it.
+3. **Count line.** "7 steps · 2 cannot be undone · 2 not read".
+4. **Steps**, in the order they appear. Each row has a kind, a target and at most one mark.
+5. **What the agent says** (collapsed): the call's stated reason (`stated_reason`), labelled as the agent's words.
+6. **Full command** (collapsed).
+7. **Reject** and **Allow once**, fixed at the card's bottom edge.
+
+Desktop shows the steps and the command side by side. Choosing a step highlights its bytes.
+
+![Desktop, light](assets/approval-card-readable/desktop-light.png)
+
+The other two renderings: [phone, light](assets/approval-card-readable/phone-light.png) and [desktop, dark](assets/approval-card-readable/desktop-dark.png). The mockups use an illustrative command, and their words are not final.
+
+### What comes from where
+
+| Part | Source | Can the model steer it |
+|---|---|---|
+| Why asked | the gate's decline code | no |
+| Step kind, target, marks | a parser over the approved bytes | only by changing the bytes |
+| Cannot be undone | `soft_confirm` catalog rows, plus a small table for local commands that destroy files or history | no |
+| What the agent says | the call's stated reason | yes, so it is labelled, collapsed, and never changes a mark or a button |
+| Full command | the redacted input, as today | it is the request |
+
+The model wrote the command and the reason. An explanation written by that model, or by another model reading that text (comments, heredocs and file names included), can be talked into saying "only reads files". A person trusts a system-looking sentence more than a raw command, so a wrong one is worse than none. The outline is therefore computed, and prose from the agent is shown only as a quotation.
+
+### The outline
+
+A gateway function returns `steps[]` beside `tool_input` on the permission row and the coordinator record: `{kind, verb, target, undo, span}`. It reads with `shell_commands.read_commands(..., heredocs=True)`, the reader `soft_confirm` already uses. That reader splits on live separators and keeps heredoc bodies with their command. `soft_confirm` built on it also finds a cloud verb called through a one-line shell function.
+
+Kinds: `read`, `write`, `delete`, `network`, `cloud`, `program` (runs a script or inline code) and `unknown`. Sentences are fixed catalog templates, translated like any UI string.
+
+Rules that keep it honest:
+
+- **Unknown is loud.** A step the table does not name is "Not read", with its program word. It is never folded away. There is no green mark.
+- **Inline and file programs are not read.** Inline Python shows "Python written in the command, 12 lines. Not read". A script file shows its name and "its code is not in this command". `ssh`, `bash -c`, `eval` and remote-run wrappers say the same.
+- **Nothing is dropped for space.** Read-only rows may group ("3 reads"). Delete, cloud, program and unknown rows never group.
+- **Comments are not shown** in the outline.
+- **A parse failure or a timeout** shows no outline and says "Could not break this command into steps". The full command then opens by default.
+- **Targets are attacker text.** They go through the same redaction and `showInvisible` as the input and draw as inert monospace. A shortened one keeps both ends and expands on tap.
+- **No mark means "nothing known", not "safe".** The count of steps not read sits beside the count of steps that cannot be undone.
+
+### Other card defects
+
+These need no design decision and can ship first as ordinary fixes: never print a shell command as the tool name; drop the worker summary from the approval card, or label it "Working on" inside the details; keep the buttons outside the scrolling region.
+
+### Where it applies
+
+The chat `ApprovalCard`, both `CrewApprovalCards` forms (full and compact) and the notification card. Channel cards, Slack included, get the why line and the count line in a later step.
+
+## Earlier work this builds on
+
+- [#36134](https://github.com/kirodotdev/KiroCrew/issues/36134) and [#36150](https://github.com/kirodotdev/KiroCrew/pull/36150): the card redesign, with one command box and Allow once as the filled button.
+- [#9988](https://github.com/kirodotdev/KiroCrew/issues/9988): deterministic tool-call titles, never model prose.
+- [#59474](https://github.com/kirodotdev/KiroCrew/pull/59474): the agent's stated reason on the notification card.
+- [#46400](https://github.com/kirodotdev/KiroCrew/issues/46400): long commands pushing card controls away.
+- [#52918](https://github.com/kirodotdev/KiroCrew/issues/52918): hidden characters in approval views.
+
+## Security considerations
+
+- The outline is a reading aid. No gate, grant or audit reads it.
+- The main risk is a wrong outline: a person approves because a destructive step was not marked. Mitigations: unknown is loud, nothing is marked green, the full command is one tap away, and a test corpus requires every catalog row in each wrapper form to produce a delete or cloud mark, or "Not read".
+- Redaction runs before the outline is built, so a target never holds bytes the card's input hides.
+- Parsing runs off the event loop within the reader's own re-read budget.
+
+## Rollout
+
+1. Fix the card defects above.
+2. Add the why line to every card form (closes #57182 for the relayed cards).
+3. Add the outline for shell calls.
+4. Extend to channel cards.
+
+## Alternatives considered
+
+- **A model explains the command.** Rejected for the default view, for the reason in "What comes from where". An on-demand "Explain" button, clearly labelled and unable to change marks, is open question 2.
+- **Syntax highlighting only.** Cheap, but it does not answer what cannot be undone.
+- **Ask the agent to write shorter commands.** It depends on the agent. The card must work for any command.
+- **Hide the raw command behind the outline entirely.** Rejected: the person approves bytes, not a summary.
+
+## Open questions
+
+1. Should a card with a step that cannot be undone require a second tap on Allow once? It is new friction, so it needs the owner's word.
+2. Offer an on-demand model explanation later, or never?
+3. Is "Not read" enough for inline Python, or should a later step list the files and hosts such a program names?
+4. Should YOLO on a Bot's chat reach its workers' chats? It is out of scope here; the why line makes the present behaviour visible.
