@@ -19,6 +19,7 @@ from test_mate_pending_reports_restart import (  # noqa: F401  (``woken`` is a f
 )
 
 from kiro_crew.dashboard import mate_pending_reports as store
+from kiro_crew.dashboard import mate_pending_writer
 from kiro_crew.dashboard import mate_thread_wakes as wakes
 from kiro_crew.dashboard.handlers import agents as agents_mod
 
@@ -74,6 +75,26 @@ async def test_a_slug_another_live_crew_claims_keeps_its_reports(woken):  # noqa
     assert not [row for row in rows if row[1] == "worker report"]
     assert list(wakes._pending(busy)[THREAD]) == ["chat-w1"]
     assert list(_kept()[THREAD]) == ["chat-w1"]
+
+
+@pytest.mark.asyncio
+async def test_a_batch_out_for_delivery_when_its_thread_is_handed_over_is_not_put_back(
+    woken,  # noqa: F811
+):
+    # The deleted Bot's batch left pending for delivery; the adopt hands the thread
+    # over; then that delivery is declined, which returns a batch to pending. The
+    # thread is busy, so nothing delivers what is pending before the test reads it.
+    gateway = _State(running=True)
+    _report(gateway)
+    batch = wakes._pending(gateway).pop(THREAD)
+    wakes._delivering(gateway)[THREAD] = batch
+
+    wakes.hand_over_thread(gateway, THREAD)
+    mate_pending_writer.return_from_delivery(gateway, THREAD, batch)
+    await _settle()
+
+    assert not wakes._pending(gateway).get(THREAD)
+    assert THREAD not in _kept()
 
 
 @pytest.mark.asyncio

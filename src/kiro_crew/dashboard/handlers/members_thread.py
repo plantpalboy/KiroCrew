@@ -164,6 +164,11 @@ async def retire_stale_member_slot(state: DashboardState | None, cfg, store: str
             exc_info=True,
         )
         return False
+    # The deleted Bot's held reports, and later ones from its workers a CLI delete left
+    # running, would otherwise wake the new Bot with its work.
+    from kiro_crew.dashboard.mate_thread_wakes import hand_over_thread
+
+    hand_over_thread(state, key)
     slot = state.get_slot(key)
     if slot is None or slot.mode != members_mod.DM_SLOT_MODE:
         return True

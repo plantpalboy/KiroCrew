@@ -782,6 +782,40 @@ def forget_reports_of(state: Any, slug: str) -> list[str]:
     return gone
 
 
+def hand_over_thread(state: Any, thread_key: str) -> list[str]:
+    """Drop what deleted Bot thread *thread_key* holds before another Bot takes the key.
+
+    A Bot that adopts a deleted Bot's kept memory store derives the same thread key.
+    A delete that closed no worker (the CLI's) leaves the deleted Bot's reports held
+    here and its workers running, so the reports held for the key go, and the open
+    sessions it created, and those that sent the reports held or out for delivery, are
+    fenced: what they report later is never held. The session keys fenced.
+    """
+    fenced = [
+        key
+        for key, slot in list(getattr(state, "_slots", {}).items())
+        if getattr(slot, "_created_by", "") == thread_key
+    ]
+    # A batch out for delivery comes back through ``return_from_delivery`` when its
+    # turn is refused; its sessions are fenced so it is not put back for the new Bot.
+    for batch in (_pending(state).get(thread_key), _delivering(state).get(thread_key)):
+        fenced += [e["key"] for e in (batch or {}).values() if isinstance(e.get("key"), str)]
+    _fenced_workers(state).update(fenced)
+    if _pending(state).pop(thread_key, None):
+        mate_pending_writer.changed(state)
+        logger.info("dropped the worker reports of deleted Bot thread %s", thread_key)
+    return fenced
+
+
+def _fenced_workers(state: Any) -> set[str]:
+    """The sessions :func:`hand_over_thread` fenced. Held in memory: a restart ends them."""
+    fenced = getattr(state, "_mate_fenced_workers", None)
+    if not isinstance(fenced, set):
+        fenced = set()
+        state._mate_fenced_workers = fenced
+    return fenced
+
+
 def has_pending_report(state: Any, key: str) -> bool:
     """Whether a worker report waits for thread *key* or is being removed."""
     return bool(_pending(state).get(key) or _delivering(state).get(key))
@@ -1242,6 +1276,9 @@ def _record_report(
     """
     from kiro_crew.mate_capability_catalog import session_unusable
 
+    if key in _fenced_workers(state):
+        logger.info("dropped a report from %s, a worker of a deleted Bot", key)
+        return _pending_generation(state)
     reports = _pending(state).setdefault(thread_key, {})
     worker = worker or key
     prior = reports.get(worker)

@@ -321,7 +321,11 @@ def return_from_delivery(state: Any, key: str, reports: dict[str, dict[str, Any]
         wakes._delivering(state).pop(key)
     held = wakes._pending(state).setdefault(key, {})
     merged: list[tuple[str, dict[str, Any]]] = []
+    fenced = wakes._fenced_workers(state)
     for worker, entry in reports.items():
+        if entry.get("key") in fenced:
+            # Its thread was handed to another Bot while it was out for delivery.
+            continue
         current = held.get(worker)
         if current is None:
             held[worker] = entry
