@@ -22,7 +22,7 @@ import subprocess
 
 import pytest
 
-from kiro_crew import platform_compat, security
+from kiro_crew import security
 
 try:
     from kiro_crew.security.self_mint_twin import literal_quotes_off
@@ -207,11 +207,14 @@ def test_a_quoted_program_keeps_the_full_refusal_as_a_pair(script: str) -> None:
     "script",
     [
         _frame_row(r"""T=$(: "@Q@"; echo @V@); @N@ logs $T"""),
-        _frame_row(r"""T=$(: "x"; echo @V@); @N@ logs $T"""),
     ],
 )
 def test_a_plain_program_argument_is_allowed_as_a_pair(script: str) -> None:
     _assert_argument_exemption_verdict(script)
+
+
+def test_the_balanced_plain_program_argument_keeps_main_refusal() -> None:
+    _assert_main_refusal_stands(_frame_row(r"""T=$(: "x"; echo @V@); @N@ logs $T"""))
 
 
 def _quirk(template: str) -> str:
@@ -223,11 +226,13 @@ def _twin(template: str) -> str:
 
 
 def _assert_argument_exemption_verdict(command: str) -> None:
-    """The argument-only exemption is bash-only; Windows fails closed."""
-    if platform_compat.IS_WINDOWS:
-        assert security.is_denied(command) is not None
-    else:
-        assert security.is_denied(command) is None
+    """The argument-only exemption lifts only a twin-added refusal, on every host."""
+    assert security.is_denied(command) is None
+
+
+def _assert_main_refusal_stands(command: str) -> None:
+    """Main refuses the balanced spelling as written; the carve-out never lifts that."""
+    assert security.is_denied(command) is not None
 
 
 @pytest.mark.parametrize("wrapper", ["bash -c", "sh -c", "eval"])
@@ -1278,7 +1283,7 @@ def test_a_command_main_refuses_balanced_is_refused_with_the_lone_quote(
     ],
 )
 def test_a_twin_does_not_turn_an_argument_into_the_subcommand(template: str) -> None:
-    _assert_argument_exemption_verdict(_twin(template))
+    _assert_main_refusal_stands(_twin(template))
     _assert_argument_exemption_verdict(_quirk(template))
 
 
@@ -1530,7 +1535,7 @@ def test_a_computed_mint_verb_does_not_hide_the_mint(template: str) -> None:
     ],
 )
 def test_a_redirect_keeps_a_safe_argument(template: str) -> None:
-    _assert_argument_exemption_verdict(_twin(template))
+    _assert_main_refusal_stands(_twin(template))
     _assert_argument_exemption_verdict(_quirk(template))
 
 
@@ -1576,7 +1581,7 @@ def test_a_too_deep_heredoc_fails_closed_on_the_product_name_alone() -> None:
 
 def test_a_computed_argument_after_a_subcommand_is_not_a_mint() -> None:
     cmd = f'T=$(grep -c "can{_Q}t refresh {_V}" build.log); {_N} logs -n "$T"'
-    _assert_argument_exemption_verdict(cmd.replace(_Q, "x"))
+    _assert_main_refusal_stands(cmd.replace(_Q, "x"))
     _assert_argument_exemption_verdict(cmd)
 
 
@@ -1925,3 +1930,26 @@ def test_a_venv_activation_argument_read_stays_allowed() -> None:
         '&& kirocrew logs -n "$N"'
     )
     assert security.is_denied(command) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # Bash runs a read that feeds a pipe in a subshell, and unset drops a read.
+        "cmd=doctor; read cmd <<< token | cat; eval 'kirocrew \"$cmd\"'",
+        "read cmd <<< token; unset cmd; eval 'kirocrew $cmd --help'",
+        # Git Bash spelling of the log-count idiom; the carve-out holds on every host.
+        'N=$(grep -c "can\'t refresh token" gateway.log) && kirocrew logs -n "$N"',
+    ],
+)
+def test_frame_bindings_follow_bash_subshells_and_unset(command: str) -> None:
+    assert security.is_denied(command) is None
+
+
+def test_a_long_eval_chain_is_bounded_and_fails_closed() -> None:
+    import time
+
+    command = "eval " * 3000 + "kirocrew 'token"
+    started = time.monotonic()
+    assert security.is_denied(command) is not None
+    assert time.monotonic() - started < 10

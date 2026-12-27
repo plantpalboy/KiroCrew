@@ -21,6 +21,10 @@ _NEUTRAL = "x"
 # shortcut: here-document bodies are twinned to this depth; deeper bodies keep their quotes,
 # which is the floor's own reading of them. Raise it if a deeper chain is seen.
 _BODY_DEPTH = 3
+# Extra shell frames (eval, -c, sourced stdin) read per command, and their total size
+# against the root's. Past either cap the floor fails closed (_TwinCapReached).
+_EXTRA_FRAME_CAP = 64
+_EXTRA_SIZE_FACTOR = 4
 _WORD_BREAK = " \t\n;&|()<>"
 
 
@@ -972,6 +976,8 @@ def _extra_shell_frames(
     source_runs = False
     shell_fed = False
     queue: "list[tuple[str, dict[str, str]]]" = [(source, {}) for source in sources]
+    extra_size = 0
+    size_cap = _EXTRA_SIZE_FACTOR * sum(len(source) for source in sources) + 4096
 
     def add(
         body: str,
@@ -985,6 +991,12 @@ def _extra_shell_frames(
         if not body or body in seen:
             return
         seen.add(body)
+        nonlocal extra_size
+        extra_size += len(body)
+        if len(extra) >= _EXTRA_FRAME_CAP or extra_size > size_cap:
+            # A chain such as ``eval eval eval ...`` re-reads each suffix;
+            # bound the work and keep the refusal instead.
+            raise _TwinCapReached
         names = set(inherited)
         names.update(match.group(1) or match.group(2) for match in _VARIABLE_USE_RE.finditer(body))
         bindings = _bindings_before(source, position, names, inherited, source_commands)
@@ -1235,8 +1247,16 @@ def _bindings_before(
                 match = _SHELL_ASSIGN_RE.match(token)
                 if match is not None:
                     assigned_at[match.group(1)] = start
-            for name, value in _read_bindings([command]).items():
-                reads.append((start, name, value))
+            words = _frame_words(command)
+            if words and words[0] == "unset":
+                # An unconditional unset drops any earlier read of the name.
+                for word in words[1:]:
+                    if not word.startswith("-"):
+                        assigned_at[word] = start
+            if command.separator not in {"|", "|&"}:
+                # A read feeding a pipe runs in a subshell; the parent keeps its value.
+                for name, value in _read_bindings([command]).items():
+                    reads.append((start, name, value))
         # A read on the right of &&/|| or in a pipeline does not definitely
         # run in this shell; a subshell's read never writes the parent.
         conditional = command.separator in {"&&", "||", "|", "|&"}
@@ -1419,12 +1439,6 @@ def _argument_only_variables(text_lower: str) -> "frozenset[str]":
         return frozenset()
     if text_lower.startswith("running: running: "):
         # Only one kiro-cli title prefix is read past.
-        return frozenset()
-    from kiro_crew import platform_compat
-
-    if platform_compat.IS_WINDOWS:
-        # cmd.exe and PowerShell read the line differently; the bash-only
-        # argument exemption cannot be trusted there.
         return frozenset()
     view = _mint_frame_view(text_lower)
     if not view.context_safe:
@@ -1714,16 +1728,8 @@ def twinned(predicate: "Callable[..., bool]") -> "Callable[..., bool]":
             # argument after a selected subcommand.
             return not argument_only_allows(twin, raw_twin, frame_only)
 
-        used = argument_names()
-        if used:
-            plain = _without_variables(text_lower, used)
-            if plain != text_lower:
-                # A variable used only as an argument after a selected
-                # subcommand is not a mint verb. Blank it before every reading,
-                # so the raw refusal and the twin see the same safe text.
-                text_lower = plain
-                if raw_text is not None:
-                    raw_text = _without_variables(raw_text, used)
+        # Every refusal the as-written reading makes stands; the argument-only
+        # carve-out may lift only a refusal the twin adds (in holds()).
         if predicate(text_lower, *args, raw_text=raw_text, **kw):
             return True
 
