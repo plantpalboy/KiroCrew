@@ -889,10 +889,10 @@ class TestDmFireSpineIsReusable:
     """
 
     @staticmethod
-    def _adapter() -> Any:
+    def _adapter(*, supports_monitor: bool = False) -> Any:
         return gw._DmDispatchAdapter(
             channel="zulip",
-            supports_monitor=False,
+            supports_monitor=supports_monitor,
             authorize=lambda transport, _dispatcher, principal: bool(
                 transport.is_authorized(principal)
             ),
@@ -979,4 +979,107 @@ class TestDmFireSpineIsReusable:
         result = await orch._fire_dm_nudge(loop, self._adapter(), "wake up")
         assert result is monitor_models.MonitorDispatchResult.UNAVAILABLE
         transport.dispatcher.handle_message.assert_not_awaited()
+        orch.autonudge_svc.remove.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "record", ["corrupt", "gone_store", "recovery_failed", "memory_starting", "readable"]
+    )
+    async def test_a_monitor_wake_ends_when_the_memory_store_is_unknown(self, record, monkeypatch):
+        """A store that cannot be known ends the wake; a failed start still retries.
+
+        A damaged execution record, or one naming a store the config does not
+        declare, stays that way however often the wake retries, so it answers
+        UNAVAILABLE before anything is delivered, as does a memory startup that
+        failed. Memory that is still starting, and a readable record, hand the
+        wake to the dispatcher, whose BUSY stands.
+        """
+        from kiro_crew import context, execution_context, memory_startup
+
+        if record == "gone_store":
+            gone = execution_context.ExecutionContext(
+                None, execution_context.MemoryStoreRef("gone-store"), "template", "kirocrew"
+            )
+            monkeypatch.setattr(execution_context, "read_session_execution", lambda *_a, **_k: gone)
+        if record in ("recovery_failed", "memory_starting"):
+
+            async def _not_ready(*_a: Any) -> str:
+                raise memory_startup.MemoryStartupUnavailable("memory is not ready")
+
+            monkeypatch.setattr(context, "session_store_for_turn", _not_ready)
+            monkeypatch.setattr(
+                memory_startup, "memory_startup_preparing", lambda: record == "memory_starting"
+            )
+        transport = self._transport()
+        dispatcher = transport.dispatcher
+        dispatcher.ctx_builder.conversation_log.get_metadata_status = MagicMock(
+            return_value=({}, record != "corrupt")
+        )
+        dispatcher.ctx_builder.conversation_log.metadata_line_state = MagicMock(
+            return_value="corrupt" if record == "corrupt" else "readable"
+        )
+        dispatcher.handle_message = AsyncMock(
+            return_value=monitor_models.MonitorDispatchResult.BUSY
+        )
+        orch = self._orchestrator(transport)
+        orch._monitor_completion_hook = MagicMock(return_value=MagicMock())
+        loop = _loop("zulip:kirocrew:direct:z1")
+
+        result = await orch._fire_dm_nudge(
+            loop, self._adapter(supports_monitor=True), "[Monitor wake]"
+        )
+
+        if record in ("readable", "memory_starting"):
+            assert result is monitor_models.MonitorDispatchResult.BUSY
+            dispatcher.handle_message.assert_awaited_once()
+        else:
+            assert result is monitor_models.MonitorDispatchResult.UNAVAILABLE
+            dispatcher.handle_message.assert_not_awaited()
+        orch.autonudge_svc.remove.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("failing_opens", [None, 3], ids=["stays-locked", "lock-clears"])
+    async def test_a_monitor_wake_retries_when_its_transcript_is_briefly_unreadable(
+        self, tmp_path, monkeypatch, failing_opens
+    ):
+        """A transcript that cannot be opened just now hands the wake to the dispatch.
+
+        Opens of the session's transcript fail, which the conversation store reports
+        as transient. Whether every open fails, or the lock clears after the first
+        read's tries, the wake is not ended: the dispatcher gets it, and its BUSY
+        stands, so the wake retries.
+        """
+        import builtins
+
+        from kiro_crew.history import ConversationLog
+
+        key = "zulip:kirocrew:direct:z1"
+        log = ConversationLog(base_dir=tmp_path / "sessions")
+        await asyncio.to_thread(log.update_metadata, key, {"channel": "zulip"})
+        real_open = builtins.open
+        failed = [0]
+
+        def _open(file: Any, *args: Any, **kwargs: Any) -> Any:
+            transcript = str(file).endswith(".jsonl") and str(tmp_path / "sessions") in str(file)
+            if transcript and (failing_opens is None or failed[0] < failing_opens):
+                failed[0] += 1
+                raise OSError("the file is held by another program")
+            return real_open(file, *args, **kwargs)
+
+        transport = self._transport()
+        dispatcher = transport.dispatcher
+        dispatcher.ctx_builder.conversation_log = log
+        dispatcher.handle_message = AsyncMock(
+            return_value=monitor_models.MonitorDispatchResult.BUSY
+        )
+        orch = self._orchestrator(transport)
+        orch._monitor_completion_hook = MagicMock(return_value=MagicMock())
+        monkeypatch.setattr(builtins, "open", _open)
+
+        result = await orch._fire_dm_nudge(
+            _loop(key), self._adapter(supports_monitor=True), "[Monitor wake]"
+        )
+
+        assert result is monitor_models.MonitorDispatchResult.BUSY
+        dispatcher.handle_message.assert_awaited_once()
         orch.autonudge_svc.remove.assert_not_called()

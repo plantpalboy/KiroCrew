@@ -677,6 +677,71 @@ async def _fire_dm_nudge(
             loop.id,
         )
         return _delivery_result(wake_message, MonitorDispatchResult.BUSY)
+    if wake_message is not None:
+        # A wake whose session start fails retries as BUSY, but an unknown memory
+        # store never becomes known by retrying, so that wake ends here. This is
+        # the dispatch's own read; its store handle is cached, so the dispatch's
+        # second read costs a few milliseconds.
+        from kiro_crew.context import session_store_for_turn
+        from kiro_crew.history_metadata_line import (
+            METADATA_LINE_READABLE,
+            METADATA_LINE_TRANSIENT,
+        )
+        from kiro_crew.memory_startup import MemoryStartupUnavailable, memory_startup_preparing
+        from kiro_crew.memory_stores import UnknownMemoryStore
+
+        ctx_builder = getattr(dispatcher, "ctx_builder", None)
+        conversation_log = getattr(ctx_builder, "conversation_log", None)
+        try:
+            await session_store_for_turn(ctx_builder, key)
+        except MemoryStartupUnavailable:
+            if not memory_startup_preparing():
+                # A failed or stopped memory startup lasts until a restart.
+                logger.warning(
+                    "AutoNudge: %s memory startup failed for %s (loop %s)", channel, key, loop.id
+                )
+                return MonitorDispatchResult.UNAVAILABLE
+            logger.info(
+                "AutoNudge: %s memory is still starting for %s (loop %s)", channel, key, loop.id
+            )
+        except UnknownMemoryStore:
+            line_state = getattr(conversation_log, "metadata_line_state", None)
+            try:
+                state = await asyncio.to_thread(line_state, key) if callable(line_state) else ""
+            except Exception:
+                state = ""
+            transient = state == METADATA_LINE_TRANSIENT
+            if state == METADATA_LINE_READABLE:
+                # Readable after a failed read means the file changed in between:
+                # one more read tells that apart from a store that is unknown.
+                try:
+                    await session_store_for_turn(ctx_builder, key)
+                    transient = True
+                except UnknownMemoryStore:
+                    transient = False
+                except Exception:
+                    transient = True
+            if not transient:
+                logger.warning(
+                    "AutoNudge: %s session %s has no known memory store (loop %s)",
+                    channel,
+                    key,
+                    loop.id,
+                )
+                return MonitorDispatchResult.UNAVAILABLE
+            # A transcript that could not be opened just now may open on the next
+            # try: the dispatch reads it again, and its failed read retries.
+            logger.info(
+                "AutoNudge: %s transcript of %s is briefly unreadable (loop %s)",
+                channel,
+                key,
+                loop.id,
+            )
+        except Exception:
+            # Any other read failure may pass; the dispatch reads the store again.
+            logger.debug(
+                "AutoNudge: %s memory store check failed for %s", channel, key, exc_info=True
+            )
 
     if wake_message is None:
         fired_message = loop.message

@@ -329,7 +329,14 @@ failure or a cancellation (`learn-cron-dashboard.md`), and it is not retried eit
 Discord decides the structured result at its own dispatch boundary, not from the
 scheduler's earlier advisory busy check: a concurrently busy session returns
 `BUSY` without steering or queueing the wake, a refusal before the turn returns
-`UNAVAILABLE`, and `DISPATCHED` is returned only after the claimed session has a
+`UNAVAILABLE`, a failed session start, or another failed read of the conversation's
+memory store, before the claim returns `BUSY` (nothing was claimed, so the wake retries
+as on Slack), a wake whose session has no known memory store (`UnknownMemoryStore` from
+the same read the dispatch makes) is ended as `UNAVAILABLE` by the DM fire path before
+delivery, because retrying cannot change it; so is one whose memory startup failed or was
+stopped, which lasts until a restart, while memory that is still starting, or a transcript
+whose metadata line reads as transient (`metadata_line_state`), or opens on one more
+store read, retries, and `DISPATCHED` is returned only after the claimed session has a
 started `TurnDriver` carrying the matching completion hook. After its advisory
 acceptance marker is set, a later Discord cleanup or dispatch exception remains
 `DISPATCHED`; the durable completion-evidence deadline, rather than a contradictory
