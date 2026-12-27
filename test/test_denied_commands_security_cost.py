@@ -1176,11 +1176,12 @@ class TestDataConsumerGuardIsChargedPerCommandNotPerPayload:
         return calls["n"]
 
     def test_guard_is_charged_once_however_many_payloads(self, monkeypatch):
-        # The count must not scale with the payload count.  Measured: 1 at every
-        # size here; re-doing the guard's work per payload would scale with n.
+        # The count must not grow with the payload count; re-doing the guard's
+        # work per payload would scale with n.  It may shrink: past the mint
+        # twin's extra-frame cap (64) the twin stops early and skips a reading.
         counts = {n: self._count_guard_calls(monkeypatch, self._spaced(n)) for n in (30, 60, 120)}
         assert (
-            counts[30] == counts[60] == counts[120]
+            counts[120] <= counts[60] <= counts[30]
         ), f"command-level guard is charged per payload, not per command: {counts}"
         # Belt as well as braces: a future change making it 2*N would still keep
         # the three counts EQUAL to each other only by accident, so bound it
