@@ -1246,9 +1246,7 @@ def _bindings_before(
     return bindings
 
 
-def _mint_frame_view_uncached(
-    text_lower: str, raw_text: "str | None" = None
-) -> _MintFrameView:
+def _mint_frame_view_uncached(text_lower: str, raw_text: "str | None" = None) -> _MintFrameView:
     """One cached frame-local view for the mint predicate and its carve-out.
 
     Each frame is read with the quote removal of the shell that parses it. A
@@ -1271,7 +1269,6 @@ def _mint_frame_view_uncached(
     )
     base_sources: "list[str]" = [text_lower]
     extra = [source.lower() for source in raw_extra]
-    extra_bound = [source.lower() for source in raw_extra_bound]
     sources = [*base_sources, *extra]
     commands: "dict[str, list[object]]" = {
         source: list(read_commands(source, heredocs=True)) for source in sources
@@ -1687,19 +1684,6 @@ def twinned(predicate: "Callable[..., bool]") -> "Callable[..., bool]":
                 # re-fed CLI line in an outer frame changes what an inner one runs.
                 names = _argument_only_variables(text_lower)
             return names
-
-        def argument_only_allows(text: str, raw: "str | None", frame_only: bool) -> bool:
-            """Whether removing the argument-only variable uses lifts the refusal."""
-            used = argument_names()
-            if not used:
-                return False
-            plain = _without_variables(text, used)
-            if plain == text:
-                return False
-            plain_raw = None if raw is None else _without_variables(raw, used)
-            return not own_substitution_budget(
-                lambda: predicate(plain, *args, raw_text=plain_raw, frame_only=frame_only, **kw)
-            )
 
         def argument_only_allows(text: str, raw: "str | None", frame_only: bool) -> bool:
             """Whether removing the argument-only variable uses lifts the refusal."""
