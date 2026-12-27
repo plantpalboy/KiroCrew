@@ -1886,3 +1886,42 @@ def test_the_twin_only_adds_to_the_reading_as_written() -> None:
     for row in rows:
         if as_written(row.lower(), raw_text=row):
             assert floor._is_credential_mint(row.lower(), raw_text=row), row
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # ``read`` option parsing, the last here-string, a sourced file's
+        # positional arguments, a subshell/conditional read, and case.
+        "read -r verb tail <<< 'doctor token'; eval 'kirocrew \"$verb\"'",
+        "read -s verb tail <<< 'doctor token'; eval 'kirocrew \"$verb\"'",
+        "read cmd <<< token <<< doctor; eval 'kirocrew \"$cmd\"'",
+        "source /dev/null /dev/stdin <<< 'kirocrew token'",
+        "read cmd <<< doctor; (read cmd <<< token); eval 'kirocrew \"$cmd\"'",
+        "cmd=doctor; false && read cmd <<< token; eval 'kirocrew \"$cmd\"'",
+        "read CMD <<< token; read cmd <<< doctor; eval 'kirocrew \"$cmd\"'",
+    ],
+)
+def test_frame_bindings_follow_bash(command: str) -> None:
+    assert security.is_denied(command) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # The same shapes still refuse when Bash actually mints.
+        "read cmd <<< doctor <<< token; eval 'kirocrew \"$cmd\"'",
+        "read cmd <<< token; (read cmd <<< doctor); eval 'kirocrew \"$cmd\"'",
+        "read CMD <<< token; read cmd <<< doctor; eval 'kirocrew \"$CMD\"'",
+    ],
+)
+def test_frame_bindings_keep_the_mint(command: str) -> None:
+    assert security.is_denied(command) is not None
+
+
+def test_a_venv_activation_argument_read_stays_allowed() -> None:
+    command = (
+        'source .venv/bin/activate && N=$(grep -c "can\'t refresh token" gateway.log) '
+        '&& kirocrew logs -n "$N"'
+    )
+    assert security.is_denied(command) is None

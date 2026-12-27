@@ -747,7 +747,7 @@ def _subcommand_word_role(word: str, brace_words: "frozenset[str]", glob_active:
     return word if word in {"pod", "token"} else "safe"
 
 
-_VARIABLE_USE_RE = re.compile(r"\$(?:\{([a-z_]\w*)|([a-z_]\w*)\b)")
+_VARIABLE_USE_RE = re.compile(r"\$(?:\{([A-Za-z_]\w*)|([A-Za-z_]\w*)\b)")
 
 
 def _variable_uses(text: str) -> "dict[str, int]":
@@ -867,26 +867,33 @@ def _read_bindings(commands: "list[object]") -> "dict[str, str]":
             if arg in {"-p", "-a", "-t", "-n", "-N", "-d", "-u", "-i", "-e"}:
                 plain = False
                 skip = True
-            elif arg.startswith("-") and arg not in {"-r", "-s"}:
+            elif arg in {"-r", "-s"}:
+                continue
+            elif arg.startswith("-"):
                 plain = False
             else:
                 names.append(arg)
         if not plain or not names:
             continue
+        stdin_value = None
         for operator, target in command.redirects:  # type: ignore[attr-defined]
             if operator.raw.startswith("<<<") and target is not None:
-                from .shell_normalizer_walk import _dequote_token
+                # Bash applies redirections left to right, so the last
+                # here-string is the one ``read`` receives.
+                stdin_value = target.raw
+        if stdin_value is None:
+            continue
+        from .shell_normalizer_walk import _dequote_token
 
-                value = _dequote_token(target.raw).strip()
-                if len(names) == 1:
-                    found[names[0]] = value
-                    break
-                fields = value.split()
-                for offset, name in enumerate(names[:-1]):
-                    found[name] = fields[offset] if offset < len(fields) else ""
-                rest = fields[len(names) - 1 :]
-                found[names[-1]] = " ".join(rest)
-                break
+        value = _dequote_token(stdin_value).strip()
+        if len(names) == 1:
+            found[names[0]] = value
+        else:
+            fields = value.split()
+            for offset, name in enumerate(names[:-1]):
+                found[name] = fields[offset] if offset < len(fields) else ""
+            rest = fields[len(names) - 1 :]
+            found[names[-1]] = " ".join(rest)
     return found
 
 
@@ -1017,14 +1024,12 @@ def _extra_shell_frames(
             position = command.words[0].start if command.words else 0  # type: ignore[attr-defined]
             program = words[program_index].rsplit("/", 1)[-1]
             if program in {"source", "."}:
-                source_runs = True
                 # A sourced file's stdin is data unless the file itself is
                 # stdin (``source /dev/stdin``), where the redirect supplies
-                # the script.
+                # the script. Only that stdin form marks the context unsafe.
                 targets = [word for word in words[program_index + 1 :] if not word.startswith("-")]
-                if any(
-                    target in {"/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"} for target in targets
-                ):
+                if targets and targets[0] in {"/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"}:
+                    source_runs = True
                     for doc in command.heredocs:  # type: ignore[attr-defined]
                         add(doc.body, source, position, source_commands, inherited, True)
                     for operator, target in command.redirects:  # type: ignore[attr-defined]
@@ -1162,7 +1167,7 @@ def _binding_info(
 def _bind_frame_source(source: str, bindings: "dict[str, str]") -> str:
     """*source* with its enclosing literal bindings prefixed as assignments."""
     names = sorted(
-        {(match.group(1) or match.group(2)).lower() for match in _VARIABLE_USE_RE.finditer(source)}
+        {match.group(1) or match.group(2) for match in _VARIABLE_USE_RE.finditer(source)}
     )
     prefix = "".join(
         f"{name}={shlex.quote(bindings[name])}; "
@@ -1212,48 +1217,65 @@ def _bindings_before(
                 bindings[name] = value
     assigned_at: "dict[str, int]" = {}
     reads: "list[tuple[int, str, str]]" = []
+    depth = 0
+    conditional = False
     for command in read_commands(twin_source, heredocs=True):
         if not command.words:
+            if command.separator == "(":
+                depth += 1
+            elif command.separator == ")":
+                depth = max(0, depth - 1)
             continue
         start = command.words[0].start
         if start >= position:
             break
-        end = command.words[-1].end
-        for token in _self_tokens(twin_source[start:end], resolve=False):
-            match = _SHELL_ASSIGN_RE.match(token)
-            if match is not None:
-                assigned_at[match.group(1)] = start
-        for name, value in _read_bindings([command]).items():
-            reads.append((start, name, value))
+        if depth == 0 and not conditional:
+            end = command.words[-1].end
+            for token in _self_tokens(twin_source[start:end], resolve=False):
+                match = _SHELL_ASSIGN_RE.match(token)
+                if match is not None:
+                    assigned_at[match.group(1)] = start
+            for name, value in _read_bindings([command]).items():
+                reads.append((start, name, value))
+        # A read on the right of &&/|| or in a pipeline does not definitely
+        # run in this shell; a subshell's read never writes the parent.
+        conditional = command.separator in {"&&", "||", "|", "|&"}
     for read_at, name, value in reads:
         if read_at >= assigned_at.get(name, -1):
             bindings[name] = value
     return bindings
 
 
-def _mint_frame_view_uncached(text_lower: str) -> _MintFrameView:
+def _mint_frame_view_uncached(
+    text_lower: str, raw_text: "str | None" = None
+) -> _MintFrameView:
     """One cached frame-local view for the mint predicate and its carve-out.
 
     Each frame is read with the quote removal of the shell that parses it. A
     frame the ordinary payload walk misses -- a ``source`` body or a heredoc
     fed to a shell -- is added here. Bindings come from the quote-literal twin,
-    so a lone quote cannot misbind a value the nested shell expands.
+    so a lone quote cannot misbind a value the nested shell expands. The
+    submitted text is read beside its lowercase form when it is given, so
+    case-distinct Bash names stay distinct in a frame's prefix.
     """
     from .shell_commands import read_commands
     from .vocabulary import _SELF_NAME_RE, _SELF_PROGRAM_RE
 
-    base_sources: "list[str]" = [text_lower]
-    seen: "set[str]" = {text_lower}
-    commands: "dict[str, list[object]]" = {
-        source: list(read_commands(source, heredocs=True)) for source in base_sources
+    submitted = raw_text if raw_text is not None and raw_text.lower() == text_lower else text_lower
+    raw_base_sources: "list[str]" = [submitted]
+    raw_commands: "dict[str, list[object]]" = {
+        source: list(read_commands(source, heredocs=True)) for source in raw_base_sources
     }
-    extra, extra_bound, extra_shell, source_runs, shell_fed = _extra_shell_frames(
-        base_sources, commands
+    raw_extra, raw_extra_bound, extra_shell, source_runs, shell_fed = _extra_shell_frames(
+        raw_base_sources, raw_commands
     )
-    sources = [*base_sources, *[source for source in extra if source not in seen]]
-    for source in sources:
-        if source not in commands:
-            commands[source] = list(read_commands(source, heredocs=True))
+    base_sources: "list[str]" = [text_lower]
+    extra = [source.lower() for source in raw_extra]
+    extra_bound = [source.lower() for source in raw_extra_bound]
+    sources = [*base_sources, *extra]
+    commands: "dict[str, list[object]]" = {
+        source: list(read_commands(source, heredocs=True)) for source in sources
+    }
     if len(sources) == 1:
         # No nested frame reads an enclosing binding, so the binding pass would
         # only re-tokenize the root text the payload walk already read.
@@ -1265,6 +1287,19 @@ def _mint_frame_view_uncached(text_lower: str) -> _MintFrameView:
             [command for source in sources for command in commands[source]]
         )
         bindings, bound, direct = _binding_info(text_lower, sources, read_bindings)
+    if submitted == text_lower:
+        raw_bindings = bindings
+    elif len(sources) == 1:
+        raw_bindings = {}
+    else:
+        raw_sources = [submitted, *raw_extra]
+        for source in raw_sources:
+            if source not in raw_commands:
+                raw_commands[source] = list(read_commands(source, heredocs=True))
+        raw_read_bindings = _read_bindings(
+            [command for source in raw_sources for command in raw_commands[source]]
+        )
+        raw_bindings = _binding_info(submitted, raw_sources, raw_read_bindings)[0]
 
     danger = source_runs or shell_fed
     context_sources = [
@@ -1329,36 +1364,29 @@ def _mint_frame_view_uncached(text_lower: str) -> _MintFrameView:
         if danger:
             break
 
+    bound_sources = [submitted, *raw_extra_bound]
     frames = tuple(
         _MintFrame(
             source,
-            (
-                source
-                if index == 0
-                else (
-                    extra_bound[index - len(base_sources)]
-                    if index >= len(base_sources)
-                    else _bind_frame_source(source, bindings)
-                )
-            ),
+            bound_sources[index],
             True if index == 0 else extra_shell[index - len(base_sources)],
         )
         for index, source in enumerate(sources)
     )
-    view = _MintFrameView(frames, not danger, len(base_sources), bindings)
+    view = _MintFrameView(frames, not danger, len(base_sources), raw_bindings)
     return view
 
 
-def _mint_frame_view(text_lower: str) -> _MintFrameView:
+def _mint_frame_view(text_lower: str, raw_text: "str | None" = None) -> _MintFrameView:
     """The frame view, with a fail-closed fallback if a reader ever raises."""
     from .shell_commands import _CALL_VIEWS
 
     memo = _CALL_VIEWS.get()
-    key = ("mint_frame_view", text_lower)
+    key = ("mint_frame_view", text_lower, raw_text)
     if memo is not None and key in memo:
         return memo[key]
     try:
-        view = _mint_frame_view_uncached(text_lower)
+        view = _mint_frame_view_uncached(text_lower, raw_text)
     except Exception:
         view = _MintFrameView((_MintFrame(text_lower, text_lower),), False, 1, {})
     if memo is not None:
@@ -1673,20 +1701,18 @@ def twinned(predicate: "Callable[..., bool]") -> "Callable[..., bool]":
                 lambda: predicate(plain, *args, raw_text=plain_raw, frame_only=frame_only, **kw)
             )
 
-        def plain_argument_reading(text: str, raw: "str | None") -> "tuple[str, str | None] | None":
-            """The text with argument-only uses blanked, if there are any.
-
-            A raw refusal that only an argument-only variable explains must still
-            face the full twinned reading: the blanked text can hold a second,
-            quote-hidden mint that the raw reader misses.
-            """
+        def argument_only_allows(text: str, raw: "str | None", frame_only: bool) -> bool:
+            """Whether removing the argument-only variable uses lifts the refusal."""
             used = argument_names()
             if not used:
-                return None
+                return False
             plain = _without_variables(text, used)
             if plain == text:
-                return None
-            return plain, None if raw is None else _without_variables(raw, used)
+                return False
+            plain_raw = None if raw is None else _without_variables(raw, used)
+            return not own_substitution_budget(
+                lambda: predicate(plain, *args, raw_text=plain_raw, frame_only=frame_only, **kw)
+            )
 
         def holds(
             twin: str,
@@ -1704,21 +1730,17 @@ def twinned(predicate: "Callable[..., bool]") -> "Callable[..., bool]":
             # argument after a selected subcommand.
             return not argument_only_allows(twin, raw_twin, frame_only)
 
+        used = argument_names()
+        if used:
+            plain = _without_variables(text_lower, used)
+            if plain != text_lower:
+                # A variable used only as an argument after a selected
+                # subcommand is not a mint verb. Blank it before every reading,
+                # so the raw refusal and the twin see the same safe text.
+                text_lower = plain
+                if raw_text is not None:
+                    raw_text = _without_variables(raw_text, used)
         if predicate(text_lower, *args, raw_text=raw_text, **kw):
-            if not _skip_argument_carve:
-                reading = plain_argument_reading(text_lower, raw_text)
-                if reading is not None:
-                    # The raw refusal may come only from a safe argument use.
-                    # Judge the blanked text in full: it can still hold a
-                    # quote-hidden mint the raw reader misses.
-                    plain, plain_raw = reading
-                    return judged(
-                        plain,
-                        *args,
-                        raw_text=plain_raw,
-                        _skip_argument_carve=True,
-                        **kw,
-                    )
             return True
 
         try:
@@ -1752,7 +1774,7 @@ def twinned(predicate: "Callable[..., bool]") -> "Callable[..., bool]":
                 if data_twin != twin and holds(data_twin, data_raw, text_lower, False):
                     return True
 
-            view = _mint_frame_view(text_lower)
+            view = _mint_frame_view(text_lower, raw_text)
             sources = [frame.bound for frame in view.frames]
             raw_sources = None
             if raw_text is not None and raw_text.lower() == text_lower:
@@ -1769,7 +1791,7 @@ def twinned(predicate: "Callable[..., bool]") -> "Callable[..., bool]":
                 if candidate and len(candidate) == view.base_count:
                     raw_sources = candidate
             for i, source in enumerate(sources):
-                if source == text_lower:
+                if i == 0:
                     # The first holds() already judged the root frame in full.
                     continue
                 raw_source = (
