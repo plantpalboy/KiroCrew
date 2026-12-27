@@ -132,14 +132,19 @@ The chat `ApprovalCard`, both `CrewApprovalCards` forms (full and compact) and t
 
 ## Alternatives considered
 
-- **A model explains the command.** Rejected for the default view, for the reason in "What comes from where". An on-demand "Explain" button, clearly labelled and unable to change marks, is open question 2.
+- **A model explains the command.** Rejected for the default view, for the reason in "What comes from where". An on-demand "Explain" button is not proposed either.
 - **Syntax highlighting only.** Cheap, but it does not answer what cannot be undone.
 - **Ask the agent to write shorter commands.** It depends on the agent. The card must work for any command.
 - **Hide the raw command behind the outline entirely.** Rejected: the person approves bytes, not a summary.
 
+## Proposed answers
+
+- **One press, also for a step that cannot be undone.** No second tap. The red rows carry the warning.
+- **No button that asks a model to explain.**
+- **A script written inside the command is "Not read"**, with its line count. The full text stays one tap away.
+
+Nothing about when a card appears changes.
+
 ## Open questions
 
-1. Should a card with a step that cannot be undone require a second tap on Allow once? It is new friction, so it needs the owner's word.
-2. Offer an on-demand model explanation later, or never?
-3. Is "Not read" enough for inline Python, or should a later step list the files and hosts such a program names?
-4. Should YOLO on a Bot's chat reach its workers' chats? It is out of scope here; the why line makes the present behaviour visible.
+1. Should YOLO on a Bot's chat reach its workers' chats? It is out of scope here; the why line makes the present behaviour visible.
