@@ -71,6 +71,7 @@ from kiro_crew.history import (
 )
 from kiro_crew.history_projection import DISPLAY_ONLY_ROLES
 from kiro_crew.history_rewrite import is_utf8_file, rewrite_transcript, undecodable_copies
+from kiro_crew.history_schema import without_running_turn
 from kiro_crew.messaging.link import is_channel_session_key
 from kiro_crew.platform_compat import is_link_or_junction
 from kiro_crew.security import redact_credentials, redact_exfiltration_urls
@@ -447,7 +448,7 @@ def _migrate_one(
         if not orphan_path.exists() or not channel_path.exists():
             return not orphan_path.exists()
 
-        channel_meta = log.get_metadata(channel_stem)
+        channel_meta = without_running_turn(log.get_metadata(channel_stem))
         orphan_meta = log.get_metadata(orphan_stem)
         if cron_copy and not _cron_copy_may_merge(
             log, channel_stem, channel_meta, orphan_stem, orphan_meta
