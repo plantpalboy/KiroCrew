@@ -24,6 +24,8 @@ from kiro_crew.computer_use.types import (
 #: How many records one list gives before every other list has its turn, so one long list
 #: cannot take the room of the content beside it. A row's cells count as its list's.
 LIST_TURN = 10
+#: Where a list's children that are no rows stand among its children (``ElementRec.place``).
+AFTER_ROWS = 1 << 30
 #: How long the records of one turn are together, by ``render.reply_length``: a few long
 #: ones end it before :data:`LIST_TURN` does.
 LIST_LENGTH = 4_000

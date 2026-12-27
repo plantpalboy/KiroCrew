@@ -50,6 +50,8 @@ from kiro_crew.computer_use.types import (
     TREE_INDENT,
     UNLISTED_ACTIONS,
     UNLISTED_APPS_NOTE,
+    UNREAD_ABOVE,
+    UNREAD_BESIDE,
     WINDOW_ORIGIN_NOTE,
     AppRef,
     ElementRec,
@@ -288,9 +290,24 @@ def cleaned(snap: Snapshot) -> Snapshot:
     rows = [("", "") if rec.secure else (rec.title, rec.value) for rec in snap.elements]
     ahead = (snap.app.name, snap.app.bundle_id, snap.window_title)
     searched = [tuple(map(credential_fields.ends, row)) for row in (ahead, *rows)]
+    given = searched[1:]
+    unread = [rec.unread for rec in snap.elements]
+    if any(unread):
+        *given, (source,) = credential_fields.without_unread_context(
+            [*given, (source,)], [*unread, UNREAD_ABOVE]
+        )
     heading, *texts, source_left, (selection,) = credential_fields.clean_rows(
-        [*searched, (source,), (picked,)]
+        [searched[0], *given, (source,), (picked,)]
     )
+    # It was searched with the others, since it can say what those hold.
+    texts = [
+        (
+            tuple(credential_fields.BESIDE_UNREAD if text else text for text in row)
+            if missing == UNREAD_BESIDE
+            else row
+        )
+        for row, missing in zip(texts, unread)
+    ]
     if source != snap.selected_from or _lost(picked, [(source,)], [source_left]):
         # A part of a credential, or where in so long a text it lies is not known.
         selection = credential_fields.WITHHELD
@@ -644,8 +661,11 @@ def fingerprint(rec: ElementRec) -> str:
     credential bytes.
 
     The title is the one the app gave, whatever of it is shown, and counts by its key.
+    ``place`` is included where the walk set it: rows and their cells have no title, and
+    an index names another row once the list was scrolled.
     """
-    return f"{rec.role}|{rec.subrole}|{known_by(rec)[0]}"
+    place = f"|{rec.place}" if rec.place else ""
+    return f"{rec.role}|{rec.subrole}|{known_by(rec)[0]}{place}"
 
 
 def describe_record(rec: ElementRec) -> str:

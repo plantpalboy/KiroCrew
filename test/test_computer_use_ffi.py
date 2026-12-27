@@ -248,6 +248,7 @@ class _FakeCF:
         self.CFArrayGetTypeID = _FakeFn(lambda: _TID_ARRAY)
         self.CFArrayGetCount = _FakeFn(self._array_count)
         self.CFArrayGetValueAtIndex = _FakeFn(self._array_at)
+        self.CFArrayGetFirstIndexOfValue = _FakeFn(self._array_index)
         self.CFArrayCreate = _FakeFn(self._array_create)
         self.CFDictionaryGetTypeID = _FakeFn(lambda: _TID_DICT)
         self.CFDictionaryGetValue = _FakeFn(self._dict_get)
@@ -331,6 +332,15 @@ class _FakeCF:
                 "the real API aborts the process here"
             )
         return payload[position]
+
+    def _array_index(self, ref, span, item):
+        payload = self.heap.payload(ref)
+        end = span.location + span.length
+        # The real API aborts the process on a range outside the array, as an index does.
+        assert 0 <= span.location and end <= len(payload), (span.location, span.length)
+        wanted = self.heap.identity(item)
+        found = (i for i in range(span.location, end) if self.heap.identity(payload[i]) == wanted)
+        return next(found, -1)
 
     def _array_create(self, alloc, values, count, callbacks):
         """An array of raw values with no callbacks, the shape a window description reads."""

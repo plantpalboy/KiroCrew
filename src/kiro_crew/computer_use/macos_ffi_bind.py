@@ -321,6 +321,12 @@ _VOID = object()
 _CF_TYPE_ID = c_uint64
 
 
+class CFRange(ctypes.Structure):
+    """``CFRange``: a start and a length, both ``CFIndex``."""
+
+    _fields_ = [("location", c_long), ("length", c_long)]
+
+
 class CGPoint(ctypes.Structure):
     """CoreGraphics ``CGPoint``. Declared as a struct, never as two doubles."""
 
@@ -378,6 +384,8 @@ _FN_SPECS: tuple[tuple[str, str, Any, list[Any]], ...] = (
     (LIB_CF, "CFArrayGetTypeID", _CF_TYPE_ID, []),
     (LIB_CF, "CFArrayGetCount", c_long, [c_void_p]),
     (LIB_CF, "CFArrayGetValueAtIndex", c_void_p, [c_void_p, c_long]),
+    # Compares with ``CFEqual``. The range must lie inside the array, as an index must.
+    (LIB_CF, "CFArrayGetFirstIndexOfValue", c_long, [c_void_p, CFRange, c_void_p]),
     # No callbacks: the array holds raw ``CGWindowID`` values, not CF objects, which is
     # the shape ``CGWindowListCreateDescriptionFromArray`` reads.
     (LIB_CF, "CFArrayCreate", c_void_p, [c_void_p, POINTER(c_void_p), c_long, c_void_p]),

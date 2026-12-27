@@ -268,6 +268,26 @@ class TestOnlyTheChangedRowsAreSent:
         refused = _dispatch(TOOL_PRESS_KEY, app=FAKE_FILES_APP.name, element_index=12, key="a")
         assert refused.startswith(ERROR_PREFIX)
 
+    @pytest.mark.parametrize(
+        "gone, says",
+        [((3, 2), "Rows 2 to 3 are gone"), ((4, 2), None)],
+        ids=["shown out of order", "not a range"],
+    )
+    def test_the_range_of_gone_rows_is_their_own_indices(
+        self, rd: ModuleType, gone: tuple[int, ...], says: "str | None"
+    ):
+        """A list shows the rows it was read last above the ones in view."""
+
+        def shown(indices: tuple[int, ...]):
+            lines = tuple(f"{i} button " + "x" * 600 for i in indices)
+            tree = render.TreeLines("\n".join(lines), ("App=x", ""), lines, ("", "", ""))
+            rows = tuple((i, "AXButton", "", 1) for i in indices)
+            return rd.Shown(window="w", budget=(1, 1, 1), rows=rows, lines=tree)
+
+        after = shown((0, 1))
+        text = rd._changed_rows(shown((0, 1, *gone)), after, after.lines.body)
+        assert (text is None) if says is None else (says in text)
+
     def test_one_gone_row_is_named_alone(
         self, rd: ModuleType, notes: FakeComputerUseBackend, monkeypatch: pytest.MonkeyPatch
     ):

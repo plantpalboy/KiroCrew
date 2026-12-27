@@ -499,7 +499,9 @@ def _read_window(app: AppRef, budget: "SnapshotRequest | None", typed: str) -> "
             macos_ffi.release_all([window])
         if scope.timed_out or stats.time_truncated:
             return None
-        return _measure((part for r in records for part in (r.title, r.value)), typed)
+        # How many rows out of view there was time for is no change of the window.
+        settled = [r for r in records if r.index < stats.settled]
+        return _measure((part for r in settled for part in (r.title, r.value)), typed)
 
 
 #: What an app answers for a subrole that is not there.

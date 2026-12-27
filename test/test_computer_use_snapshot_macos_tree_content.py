@@ -464,8 +464,15 @@ class TestAlternateChildCollections:
     def test_an_ordinary_container_keeps_AXChildren_first(self, fakes: _Fakes):
         """Inverse guard: only row-bearing roles reorder. For everything else
         ``AXChildren`` IS the content and the alternates are additive coverage."""
-        assert snapshot_macos._child_attribute_order("AXGroup")[0] == "AXChildren"
-        assert snapshot_macos._child_attribute_order("AXTable")[0] == "AXRows"
+        child = _stage_element(fakes, {"role": "AXButton", "title": "Child"})
+        row = _stage_element(fakes, {"role": "AXButton", "title": "Row"})
+        group = _stage_element(fakes, {"role": "AXGroup", "title": "Box"})
+        fakes.ax.attrs[(group, "AXChildren")] = fakes.new_array([child])
+        fakes.ax.attrs[(group, "AXRows")] = fakes.new_array([row])
+        window = _stage_window(fakes, children=[])
+        fakes.ax.attrs[(window, "AXChildren")] = fakes.new_array([group])
+        titles = [r.title for r in snapshot_macos.build_snapshot(_APP, _req()).elements]
+        assert titles[-2:] == ["Child", "Row"]
 
     def test_the_child_cap_bounds_the_MERGED_list(self, fakes: _Fakes):
         """Three collections must not together exceed what one was allowed to.

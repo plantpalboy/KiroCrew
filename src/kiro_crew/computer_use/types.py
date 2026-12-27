@@ -381,6 +381,12 @@ AX_WINDOW = "AXWindow"
 # "you are looking through the wrong attribute".
 AX_ROWS = "AXRows"
 AX_VISIBLE_CHILDREN = "AXVisibleChildren"
+# The rows of a table or outline that are scrolled into view.
+AX_VISIBLE_ROWS = "AXVisibleRows"
+#: ``ElementRec.unread``: list rows further up were not read.
+UNREAD_ABOVE = "above"
+#: The row right beside it was not read, so what it holds is not known and not shown.
+UNREAD_BESIDE = "beside"
 #: Child attributes read for every node, in the order they are merged. Duplicates
 #: across collections are dropped (a row is commonly in BOTH ``AXRows`` and
 #: ``AXVisibleChildren``), so the extra reads add coverage, never duplicate nodes.
@@ -1223,6 +1229,12 @@ class ElementRec:
     #: Keys of the title and the value the app gave (``render.known_by``), when those here
     #: are not they.
     identity: "tuple[str, str] | None" = None
+    #: macOS: the position among its parent's children of each element above this one, and
+    #: its own. Set from the first list on whose rows out of view were left for later:
+    #: from there on an index can name another element once that list was scrolled.
+    place: tuple[int, ...] = ()
+    #: macOS: :data:`UNREAD_ABOVE` or :data:`UNREAD_BESIDE` for a part of a list row.
+    unread: str = ""
 
     @property
     def short_role(self) -> str:

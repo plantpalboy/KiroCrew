@@ -988,6 +988,13 @@ Wired sites:
   `frozenset()` — the empty set means MORE flagging (every host runs the
   heuristics), the safe direction, and stricter than any companion-supplied list
   could be; NO logging on the degrade path (runs inside the stdio MCP servers).
+- **What an installed credential policy's rules read** (`rules_read_one_text`, optional): a
+  policy that sets it to `True` says that each rule it adds knows a credential from one
+  text alone. A label in the row above counts as a second text. Reading a macOS window
+  then lists the rows in view first and may leave the others unread
+  (`computer_use.policy.may_need_the_row_above`). Missing, any other value, or a policy
+  that cannot be asked means no: every list is read from the top. The built-in rules are
+  handled either way.
 - Token-parameter URL prefixes
   (`CredentialPolicy.token_param_exempt_url_prefixes()`): the token-parameter
   pass redacts every `token=` URL value by name. It skips only a literal `?token=`

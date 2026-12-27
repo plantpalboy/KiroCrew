@@ -54,34 +54,29 @@ from kiro_crew import platform_compat
 from kiro_crew.computer_use import (
     macos_ffi,
     other_space_macos,
+    policy,
     session_macos,
     stuck_windows,
+)
+from kiro_crew.computer_use import walk_lists_macos as lists
+from kiro_crew.computer_use import (
     walk_stop,
 )
 from kiro_crew.computer_use.types import (
     AX_CHILD_ATTRIBUTES,
-    AX_CHILDREN,
-    AX_DESCRIPTION,
     AX_ENABLED,
-    AX_EXPANDED,
     AX_FOCUSED_UI_ELEMENT,
     AX_ROLE,
-    AX_ROWS,
-    AX_SELECTED,
     AX_SELECTED_TEXT,
     AX_SUBROLE,
     AX_TITLE,
     AX_VALUE,
-    AX_VISIBLE_CHILDREN,
     AX_WINDOWS,
     ELIDABLE_ROLES,
     MAX_TREE_DEPTH_LIMIT,
     MAX_TREE_NODES_LIMIT,
     ROW_BEARING_ROLES,
     SECURE_SUBROLE,
-    TRAIT_EDITABLE,
-    TRAIT_EXPANDED,
-    TRAIT_SELECTED,
     AppRef,
     ComputerUseError,
     ElementRec,
@@ -214,6 +209,10 @@ MAX_ACTIONS_PER_NODE = 16
 # Kept here beside the other walk budgets rather than in ``types.py`` because it
 # bounds this walk implementation, not the request schema the MCP layer validates.
 MAX_WALK_SECS = 10.0
+# The part of that budget for list rows scrolled out of view, which the walk reads after
+# everything else. Some apps build such a row only when it is read (measured: Notes, 560
+# ms a row against 6 for a visible one), and a healthy app is read whole well inside it.
+MAX_UNSEEN_ROWS_SECS = 1.0
 # How many of a container's later children the walk keeps a row for while it lists an
 # earlier child's subtree. The hold rolls forward one child at a time, so a deep first
 # subtree (a long sidebar, a table) cannot spend every row and leave the toolbar
@@ -222,9 +221,6 @@ MAX_WALK_SECS = 10.0
 # that fits ``max_nodes`` reads exactly as it would with no hold.
 SIBLING_ROWS_HELD = 16
 
-# The attributes a node's value text comes from, first non-empty wins. ``AXTitle`` is
-# not one: the walk reads it once per node, into the record's title.
-_VALUE_ATTRIBUTES: tuple[str, ...] = (AX_VALUE, AX_DESCRIPTION)
 # The attribute naming a control's label element: the static text a form lays out
 # beside a field that has no title of its own (``Name:`` before a text field).
 AX_TITLE_UI_ELEMENT = "AXTitleUIElement"
@@ -280,6 +276,9 @@ class WalkStats:
     # entries were still on the stack: each is a branch of the tree never read.
     stop: str = ""
     pending: int = 0
+    # How many records have an index before the first of a row out of view. How many of
+    # those come after them depends on how fast the app is, so two reads can differ there.
+    settled: int = 0
 
 
 def build_snapshot(app: AppRef, req: SnapshotRequest) -> Snapshot:
@@ -502,7 +501,7 @@ def _frontmost_window(
     # ``AXWindows``. It is not a window, and the last-resort ``windows[0]`` below
     # would otherwise walk the whole app as one. Drop it before any selection rule
     # sees it.
-    windows = _drop_self_references(app_elem, listed)
+    windows = lists.drop_self_references(app_elem, listed)
     if window_id > 0 and window_id not in [macos_ffi.ax_window_id(w) for w in windows]:
         with other_space_macos.by_attribute(app_elem, (window_id,)) as (window, _id):
             if window is not None:
@@ -554,7 +553,7 @@ def app_windows(app: AppRef) -> "tuple[AppRef, ...] | None":
         listed = macos_ffi.ax_retained_elements(
             app_elem, WINDOW_ATTRIBUTE, limit=MAX_WINDOWS_TO_INSPECT
         )
-        windows = _drop_self_references(app_elem, listed)
+        windows = lists.drop_self_references(app_elem, listed)
         try:
             found = [(macos_ffi.ax_window_id(w), macos_ffi.ax_str(w, AX_TITLE)) for w in windows]
         finally:
@@ -620,65 +619,6 @@ def _title_stem(window_title: str) -> str:
     """
     stem = (window_title or "").split(TITLE_ELLIPSIS, 1)[0].strip()
     return stem if len(stem) >= MIN_TITLE_STEM_LEN else ""
-
-
-def _child_attribute_order(role: str) -> tuple[str, ...]:
-    """The child collections to read for *role*, in merge order.
-
-    For a :data:`ROW_BEARING_ROLES` container (a table, outline, list or browser)
-    the row collections come FIRST. Order decides which children get the low
-    element indices, and a model addresses the early ones: putting a spreadsheet's
-    rows behind its own header/scrollbar scaffolding buries the content the model
-    is actually looking for, and on a truncated walk can drop it entirely.
-
-    Every other role keeps ``AXChildren`` first — that is where its content really
-    is, and the alternates are then pure additive coverage.
-    """
-    if role in ROW_BEARING_ROLES:
-        return (AX_ROWS, AX_VISIBLE_CHILDREN, AX_CHILDREN)
-    return AX_CHILD_ATTRIBUTES
-
-
-def _dedup_against(seen: list, found: list) -> list:
-    """Entries of *found* not already in *seen*, capped, releasing the rejects.
-
-    Identity comparison via ``CFEqual`` — see ``read_children``. Rejected entries
-    are released here rather than returned, because they are +1 references the walk
-    owns and nothing downstream will ever see them again.
-
-    Only reached when a node genuinely exposes children in more than one
-    collection, which is the uncommon case; the single-collection path skips this
-    scan entirely.
-    """
-    kept: list = []
-    for child in found:
-        if len(seen) + len(kept) >= MAX_CHILDREN_PER_NODE or any(
-            macos_ffi.same_element(child, other) for other in (*seen, *kept)
-        ):
-            macos_ffi.release_all([child])
-            continue
-        kept.append(child)
-    return kept
-
-
-def _drop_self_references(parent: object, children: list) -> list:
-    """*children* without any entry that IS *parent*, releasing the dropped ones.
-
-    A degraded accessibility server can answer ``AXChildren`` with the element
-    itself (measured on macOS 26.5: an ``AXApplication`` listed as its own first
-    child). Walking that entry pushes the same element one level deeper on every
-    pass, so the walk renders one node repeated to the node budget, reports itself
-    truncated, and the fail-closed capture rule then suppresses the screenshot for
-    a reason that does not describe the window. The dropped entry is the element
-    already being classified, so ``saw_secure`` loses nothing.
-    """
-    kept: list = []
-    for child in children:
-        if macos_ffi.same_element(child, parent):
-            macos_ffi.release_all([child])
-            continue
-        kept.append(child)
-    return kept
 
 
 def _window_bounds(
@@ -1021,10 +961,11 @@ def _walk(
     loop makes ~5 AX calls per node over up to :data:`MAX_TREE_NODES_LIMIT` nodes.
     The first call that runs out its timeout ends the walk: the caller's
     :func:`macos_ffi.ax_read_scope` answers every later read as unreadable, and the
-    node being read when it fired is left unrecorded and counted as unread
-    (:func:`_unread`), so a half-read row never names a password field as an
-    ordinary one. An app whose reads each answer just inside the timeout is bounded
-    by the aggregate :data:`MAX_WALK_SECS` deadline checked at the top of the loop.
+    node being read when it fired is left unrecorded and counted as unread, so a
+    half-read row never names a password field as an ordinary one. An app whose reads
+    each answer just inside the timeout is bounded
+    by the aggregate :data:`MAX_WALK_SECS` deadline, checked at the top of the loop and
+    before every read (:func:`macos_ffi.ax_stop_reads_when`).
     Both cuts set ``time_truncated``. The node and depth budgets do not help: they bound work,
     not time.
 
@@ -1042,6 +983,17 @@ def _walk(
     the full budget does. A table's rows are not held for one another, so each row is
     listed with its cells. The lookup walks the same way, so an index names the same
     element in both.
+
+    **Rows out of view come last.** A list that says which of its rows are in view
+    (``walk_lists_macos``) has those walked in place, in order with the row on each side of
+    them, and the others after the rest of the window, then its columns, which hold the
+    same rows. Both get :data:`MAX_UNSEEN_ROWS_SECS` together, so rows the model can scroll
+    to never cost it the content beside the list. They take the indices after everything in
+    view, whether they are read or not, and every record is returned in the window's own
+    order. From the first such list on a record carries its ``place``, which the drift
+    check compares, since scrolling the list changes what an index names. What a row holds
+    can stand in the row beside it, so a record says when that one was not read
+    (``ElementRec.unread``).
 
     Structural containers with no text of their own are ELIDED — they consume
     neither an index nor a rendered line — but their children are still visited at
@@ -1082,12 +1034,23 @@ def _walk(
     truncated = False
     depth_truncated = False
     time_truncated = False
+    rows_cut = False
     full = False
     capped = False
     pending = 0
     saw_secure = False
     saw_web_area = False
     visited = 0
+    # List rows out of view and the columns of such lists, walked once the stack is empty,
+    # and whether that began.
+    later: list[list[lists.Entry]] = []
+    columns: list[list[lists.Entry]] = []
+    late = in_columns = False
+    #: The rows of each list walked, and the places of what was not listed.
+    rows_of: dict[tuple[int, ...], lists.Rows] = {}
+    left: list[tuple[int, ...]] = []
+    split = False
+    from_the_top = policy.may_need_the_row_above()
 
     def read_children(element: object, role: str = "") -> list:
         """Children of *element* across every child collection, deduplicated.
@@ -1139,8 +1102,10 @@ def _walk(
         disclosure.
         """
         nonlocal truncated, capped
+        if role in ROW_BEARING_ROLES:
+            return children_of(element, role).every()
         merged: list = []
-        for name in _child_attribute_order(role):
+        for name in AX_CHILD_ATTRIBUTES:
             if len(merged) >= MAX_CHILDREN_PER_NODE:
                 # The merged cap is already reached; do not even read the remaining
                 # collections. ``truncated`` is set below.
@@ -1154,16 +1119,27 @@ def _walk(
                 merged = found[:MAX_CHILDREN_PER_NODE]
                 macos_ffi.release_all(found[MAX_CHILDREN_PER_NODE:])
                 continue
-            merged.extend(_dedup_against(merged, found))
+            merged.extend(lists.dedup_against(merged, found, MAX_CHILDREN_PER_NODE))
         if len(merged) >= MAX_CHILDREN_PER_NODE:
             truncated = True
             capped = True
-        return _drop_self_references(element, merged)
+        return lists.drop_self_references(element, merged)
+
+    def children_of(element: object, role: str) -> lists.Children:
+        """*element*'s children, a list's split by what is in view."""
+        nonlocal truncated, capped
+        if role not in ROW_BEARING_ROLES:
+            merged = read_children(element, role)
+            return lists.Children([(child, at) for at, child in enumerate(merged)])
+        found = lists.children_of_list(element, MAX_CHILDREN_PER_NODE, from_the_top=from_the_top)
+        if found.capped:
+            truncated = capped = True
+        return found
 
     # Rows held for later siblings (:data:`SIBLING_ROWS_HELD`), not yet spent.
     held = 0
 
-    def hold(run: "_Siblings", position: int) -> None:
+    def hold(run: "lists.Siblings", position: int) -> None:
         """Hold a row for each of *run*'s next children after *position*, while room lasts."""
         nonlocal held
         last = min(run.count - 1, position + SIBLING_ROWS_HELD)
@@ -1171,36 +1147,52 @@ def _walk(
             run.held_upto += 1
             held += 1
 
-    def push(children: list, depth: int, role: str) -> None:
-        """Push *children* at *depth* as one sibling group, the first on top.
+    def push(children: list, depth: int, role: str, above: lists.Entry) -> None:
+        """Push *children* at *depth* under *above* as one sibling group, the first on top.
 
         The rows for the later ones are held once the first is listed, so the first
         child is never left without a row for its siblings' sake.
         """
         # A table's rows are listed with their cells, so no row is held for a later row.
-        run = None if role in ROW_BEARING_ROLES else _Siblings(len(children))
+        run = None if role in ROW_BEARING_ROLES else lists.Siblings(len(children))
         for position in range(len(children) - 1, -1, -1):
-            stack.append((children[position], depth, True, run, position))
+            child, at = children[position]
+            stack.append(lists.Entry(child, depth, True, run, position, (*above.place, at)))
 
-    # (element, depth, owned, run, position): ``owned`` is False only for the caller's
-    # root, and ``run`` is the sibling group the element is child ``position`` of when
-    # the walk holds rows for it.
-    stack: list[tuple[object, int, bool, "_Siblings | None", int]] = [(window, 0, False, None, 0)]
+    stack: list[lists.Entry] = [lists.Entry(window, 0, owned=False)]
+    #: Each record's place, to return them in the window's order.
+    places: list[tuple[int, ...]] = []
     # monotonic, never wall clock: a clock adjustment mid-walk must not be able to
     # expire the budget instantly (or postpone it forever).
     deadline = time.monotonic() + MAX_WALK_SECS
+    settled = 0
+    macos_ffi.ax_stop_reads_when(lambda: time.monotonic() >= deadline)
+
+    def cut_short() -> None:
+        """Say why the walk stops with nodes on the stack, and how many of them there are."""
+        nonlocal truncated, time_truncated, rows_cut, pending
+        truncated = True
+        rows_cut = late and keep_index is None and not macos_ffi.ax_read_timed_out()
+        time_truncated = not rows_cut
+        pending = len(stack) + sum(map(len, (*later, *columns)))
 
     try:
-        while stack:
+        while stack or later or columns:
+            if not stack:
+                if not late:
+                    settled = len(records)
+                    if keep_index is None:
+                        deadline = min(deadline, time.monotonic() + MAX_UNSEEN_ROWS_SECS)
+                late, in_columns = True, not later
+                stack.extend(reversed((later or columns).pop(0)))
             if time.monotonic() >= deadline or macos_ffi.ax_read_timed_out():
                 # Checked before the pop so the ``finally`` drain still owns every
                 # queued reference. ``truncated`` is set too: whatever the reason,
                 # the tree the model is shown is incomplete and must say so.
-                time_truncated = True
-                truncated = True
-                pending = len(stack)
+                cut_short()
                 break
-            element, depth, owned, run, position = stack.pop()
+            entry = stack.pop()
+            element, depth, owned, run, position = entry[:5]
             release_me = owned
             if run is not None:
                 if 0 < position <= run.held_upto:
@@ -1234,7 +1226,7 @@ def _walk(
                         continue
                     visited += 1
                     for child in reversed(read_children(element, role)):
-                        stack.append((child, depth + 1, True, None, 0))
+                        stack.append(lists.Entry(child, depth + 1))
                     continue
                 if len(records) + held >= req.max_nodes:
                     # The REPORT is full, but do not stop walking: keep descending
@@ -1246,11 +1238,12 @@ def _walk(
                     # make this scan unbounded.
                     truncated = True
                     full = True
+                    left.append(entry.place)
                     if visited >= MAX_TREE_NODES_LIMIT:
                         break
                     visited += 1
                     for child in reversed(read_children(element, role)):
-                        stack.append((child, depth + 1, True, None, 0))
+                        stack.append(lists.Entry(child, depth + 1))
                     continue
                 visited += 1
                 # The lookup walks through here too, so its record carries the
@@ -1260,19 +1253,23 @@ def _walk(
                 # read-then-redacted: the bytes never enter the process, so no
                 # later bug — a debug log, an exception message, a serialization —
                 # can leak what was never fetched.
-                value, described = ("", False) if secure else _first_text(element)
+                value, described = ("", False) if secure else lists.first_text(element)
                 actions = (
                     () if secure else macos_ffi.ax_actions(element, limit=MAX_ACTIONS_PER_NODE)
                 )
 
-                children = read_children(element, role)
+                split_children = children_of(element, role)
+                children = split_children.now
+                rows = split_children.rows
+                if rows is not None:
+                    rows_of[entry.place] = rows
                 if _is_elidable(role, title, value, actions, children):
                     # Elided: children inherit the parent's depth so the visible
                     # tree does not gain a level of indentation for a node nobody
                     # can see.
                     if run is not None:
                         hold(run, position)
-                    push(children, depth, role)
+                    push(children, depth, role, entry)
                     continue
 
                 index = len(records)
@@ -1293,26 +1290,39 @@ def _walk(
                         # wrong and noisy.
                         enabled=macos_ffi.ax_bool(element, AX_ENABLED, default=True),
                         frame=_local_frame(element, window_bounds),
-                        traits=_traits(element, secure=secure),
+                        traits=lists.traits(element, secure=secure),
                         # Pointer identity against the ONE focused element the
                         # caller read. ``macos_ffi.same_element`` compares the
                         # underlying CF pointers rather than the Python wrappers,
                         # which are distinct objects for the same element.
                         focused=focused is not None and macos_ffi.same_element(element, focused),
+                        place=entry.place if split else (),
                     )
                 )
                 if records[-1].toggles and not secure:
                     on = macos_ffi.ax_switch_opt(element, AX_VALUE)
                     records[-1] = replace(records[-1], on=on)
-                if macos_ffi.ax_read_timed_out():
-                    # A read of this record's own fields timed out: drop the row. A
+                places.append(entry.place)
+                if macos_ffi.ax_reads_stopped():
+                    # A read of this record's own fields was not answered: drop the row. A
                     # node whose reads timed out has no children to show, so it is
                     # never elided and always reaches this check.
                     records.pop()
-                    pending = _unread(stack, (element, depth, owned, run, position), children)
+                    places.pop()
+                    macos_ffi.release_all(split_children.every())
+                    stack.append(entry)
                     release_me = False
-                    time_truncated = truncated = True
+                    cut_short()
                     break
+                if (
+                    not split
+                    and rows is not None
+                    and (split_children.later or len(rows.kept) < rows.total)
+                ):
+                    split = True
+                    # The first such list is known by its place as well, to tell its rows.
+                    if places and places[-1] == entry.place:
+                        records[-1] = replace(records[-1], place=entry.place)
                 if keep_index is not None and index == keep_index:
                     # Ownership transfers to the caller; do not release it here.
                     kept = macos_ffi.retain(element) if not owned else element
@@ -1322,18 +1332,42 @@ def _walk(
                     # they were never pushed. Draining the stack alone would leak
                     # every one of them — on EVERY mutating action, since each one
                     # runs an addressing re-walk. Release them explicitly.
-                    macos_ffi.release_all(children)
+                    macos_ffi.release_all(split_children.every())
                     macos_ffi.release_all(_drain(stack))
                     break
                 if run is not None:
                     hold(run, position)
-                push(children, depth + 1, role)
+                push(children, depth + 1, role, entry)
+                for queue, waiting in (
+                    (later, split_children.later),
+                    (columns, split_children.columns),
+                ):
+                    if waiting:
+                        queue.append(
+                            [
+                                lists.Entry(child, depth + 1, place=(*entry.place, at))
+                                for child, at in waiting
+                            ]
+                        )
             finally:
                 if release_me:
                     macos_ffi.release_all([element])
     finally:
         # Whatever a break or an exception left behind.
+        for group in (*later, *columns):
+            stack.extend(group)
+        in_columns = in_columns or bool(columns)
+        left.extend(entry.place for entry in stack)
         macos_ffi.release_all(_drain(stack))
+        macos_ffi.ax_stop_reads_when(None)
+    if keep_index is None and rows_of:
+        unread = lists.Unread(rows_of, left)
+        marks = [unread.beside(place) for place in places]
+        records = [replace(rec, unread=mark) for rec, mark in zip(records, marks)]
+        pending = unread.count if rows_cut else pending
+    if late:
+        order = sorted(range(len(records)), key=places.__getitem__)
+        records = [records[at] for at in order]
 
     return (
         tuple(records),
@@ -1344,44 +1378,23 @@ def _walk(
             saw_secure=saw_secure,
             time_truncated=time_truncated,
             saw_web_area=saw_web_area,
-            stop=walk_stop.reason(full=full, timed_out=time_truncated, capped=capped),
+            stop=walk_stop.reason(
+                full=full,
+                timed_out=time_truncated,
+                rows=rows_cut,
+                columns=in_columns,
+                capped=capped,
+            ),
             pending=pending,
+            settled=settled if late else len(records),
         ),
         kept,
     )
 
 
-class _Siblings:
-    """One container's children on the walk's stack, for the rows held for them.
-
-    ``held_upto`` is the last child position a row is held for or already reached; the
-    children are popped in position order, so a held row is spent when its child is
-    popped.
-    """
-
-    __slots__ = ("count", "held_upto")
-
-    def __init__(self, count: int) -> None:
-        self.count = count
-        self.held_upto = 0
-
-
-def _unread(
-    stack: list, entry: "tuple[object, int, bool, _Siblings | None, int]", children: list
-) -> int:
-    """Put the node a timeout cut back on *stack* unrecorded; return the unread count.
-
-    The ``finally`` drain then owns it, and its already retained *children* are
-    released here, since they were never pushed.
-    """
-    macos_ffi.release_all(children)
-    stack.append(entry)
-    return len(stack)
-
-
 def _drain(stack: list) -> list:
     """Pop every OWNED element off *stack* and return it, emptying the stack."""
-    owned = [entry[0] for entry in stack if entry[2]]
+    owned = [entry.element for entry in stack if entry.owned]
     stack.clear()
     return owned
 
@@ -1598,37 +1611,6 @@ def _local_frame(
     return (x - window_bounds[0], y - window_bounds[1], width, height)
 
 
-def _traits(element: object, *, secure: bool) -> tuple[str, ...]:
-    """Observed trait words for *element* (``selected``, ``expanded``, ``editable``).
-
-    Each source attribute is read as a TRI-STATE and only a definite ``True``
-    produces a word: ``AXSelected`` is absent on the great majority of elements,
-    and turning absent into ``not selected`` would attach a trait to every node in
-    the tree.
-
-    ``editable`` comes from ``AXUIElementIsAttributeSettable(AXValue)`` rather than
-    from ``AXEnabled``, because those answer different questions: a read-only text
-    field (a disabled form input, a log pane) reports ``AXEnabled=true`` with a
-    readable value, and typing into it silently does nothing. This is the trait that
-    turns that dead end into something the model can see before it acts.
-
-    A *secure* element gets NO traits. Not for tidiness: ``editable`` would confirm
-    the password box accepts input, and the established rule for a secure node is
-    that only its existence is disclosed — same reason its title and value are
-    withheld.
-    """
-    if secure:
-        return ()
-    words: list[str] = []
-    if macos_ffi.ax_bool_opt(element, AX_SELECTED) is True:
-        words.append(TRAIT_SELECTED)
-    if macos_ffi.ax_bool_opt(element, AX_EXPANDED) is True:
-        words.append(TRAIT_EXPANDED)
-    if macos_ffi.ax_is_settable(element, AX_VALUE):
-        words.append(TRAIT_EDITABLE)
-    return tuple(words)
-
-
 def _title(element: object, role: str, *, secure: bool) -> str:
     """*element*'s title, or the text of the label beside it."""
     title = macos_ffi.ax_str(element, AX_TITLE)
@@ -1641,7 +1623,7 @@ def read_again(element: object, rec: ElementRec) -> ElementRec:
     """*rec* with what names *element* read once more, as :func:`_walk` reads it."""
     role, subrole = macos_ffi.ax_str(element, AX_ROLE), macos_ffi.ax_str(element, AX_SUBROLE)
     secure = _is_secure(role, subrole)
-    value, described = ("", False) if secure else _first_text(element)
+    value, described = ("", False) if secure else lists.first_text(element)
     now = replace(
         rec,
         role=role,
@@ -1679,23 +1661,6 @@ def holds_focus(app: AppRef, element: object) -> bool:
                 return macos_ffi.same_element(parent, element)
             finally:
                 macos_ffi.release_all([parent] if parent else [])
-
-
-def _first_text(element: object) -> tuple[str, bool]:
-    """First non-empty text attribute of *element* (value, then description), and whether it
-    is the description.
-
-    ``AXTitle`` is never read here: the walk already read it for the title, so a
-    node neither reports the same string twice nor pays a second round trip for a
-    title it found empty. ``AXDescription`` is the last resort: icon-only buttons
-    carry their meaning ONLY there, and without it the model sees an unlabelled
-    button it cannot reason about.
-    """
-    for name in _VALUE_ATTRIBUTES:
-        text = macos_ffi.ax_str(element, name)
-        if text:
-            return text, name == AX_DESCRIPTION
-    return "", False
 
 
 def _is_elidable(

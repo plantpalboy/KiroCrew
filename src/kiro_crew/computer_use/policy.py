@@ -743,6 +743,25 @@ def check_session_chord(key: str, platform_id: str, app: AppRef) -> str | None:
     return REFUSAL_SESSION_CHORD.format(key=key, app=app.bundle_id or app.name, effect=effect)
 
 
+def may_need_the_row_above() -> bool:
+    """Whether a rule of the installed credential policy can need the text of another row.
+
+    False for the built-in policy, whose such rules the reader of a window handles
+    (``ElementRec.unread``), and for one that declares
+    ``rules_read_one_text = True``. Anything else, a policy that cannot be asked too, may.
+    """
+    from kiro_crew.platform.context import current_context
+    from kiro_crew.platform.defaults import DefaultCredentialPolicy
+
+    try:
+        installed = current_context().credentials
+        if type(installed) is DefaultCredentialPolicy:
+            return False
+        return getattr(installed, "rules_read_one_text", False) is not True
+    except Exception:
+        return True
+
+
 def redact_result(text: str) -> str:
     """Final egress pass for every rendered result.
 

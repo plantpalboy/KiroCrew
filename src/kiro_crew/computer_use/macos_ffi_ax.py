@@ -31,12 +31,13 @@ every name defined here. :func:`ax_perform_bounded` times its action on this mod
 from __future__ import annotations
 
 import ctypes
+import itertools
 import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 from ctypes import c_bool, c_float, c_int32, c_uint32, c_void_p
 from dataclasses import dataclass
-from typing import Any, Callable, Iterator, Sequence
+from typing import Any, Callable, Iterator, NamedTuple, Sequence
 
 from kiro_crew.computer_use import ax_trust_probe
 from kiro_crew.computer_use.macos_ffi_bind import (
@@ -55,6 +56,7 @@ from kiro_crew.computer_use.macos_ffi_bind import (
     type_ids,
 )
 from kiro_crew.computer_use.macos_ffi_cf import (
+    cf_array_index,
     cf_array_items,
     cf_bool_value,
     cf_is,
@@ -208,6 +210,9 @@ def ax_application(pid: int) -> Iterator[Any]:
             libs.cf.CFRelease(elem)
 
 
+#: The most entries of one child array that are compared with a table's rows.
+MAX_ARRAY_SCAN = 4_096
+
 #: How long a ``-25204`` must have taken to be the messaging timeout firing: half of
 #: :data:`AX_MESSAGING_TIMEOUT_SECS`. The code alone cannot tell. An app that refuses
 #: the request, a destroyed element and an Electron app before its opt-in all answer
@@ -227,12 +232,16 @@ def ax_timed_out(err: int, elapsed_secs: float) -> bool:
 
 
 class AxReadScope:
-    """One snapshot's or lookup's reads: ``timed_out`` once any of them timed out."""
+    """One snapshot's or lookup's reads: ``timed_out`` once any of them timed out.
 
-    __slots__ = ("timed_out",)
+    ``over`` says that the caller wants no more of them (:func:`ax_stop_reads_when`).
+    """
+
+    __slots__ = ("timed_out", "over")
 
     def __init__(self) -> None:
         self.timed_out = False
+        self.over: "Callable[[], bool] | None" = None
 
 
 # The calling thread's open scope. Set and reset by :func:`ax_read_scope` around one
@@ -261,6 +270,19 @@ def ax_read_timed_out() -> bool:
     """True when the calling thread's open read scope has met a timeout."""
     scope = _READ_SCOPE.get()
     return scope is not None and scope.timed_out
+
+
+def ax_stop_reads_when(over: "Callable[[], bool] | None") -> None:
+    """Send no read of the open scope once *over* answers true; ``None`` lifts it."""
+    scope = _READ_SCOPE.get()
+    if scope is not None:
+        scope.over = over
+
+
+def ax_reads_stopped() -> bool:
+    """True when the open scope sends no more reads: a timeout, or its caller's end."""
+    scope = _READ_SCOPE.get()
+    return scope is not None and (scope.timed_out or (scope.over is not None and scope.over()))
 
 
 def _timed_call(call: Any, *args: Any) -> int:
@@ -297,12 +319,12 @@ def ax_attr(elem: Any, name: str) -> "tuple[Any, int]":
     out-parameter is never dereferenced: on failure AX leaves it untouched, so
     reading it would dereference uninitialised stack memory.
 
-    Inside an :func:`ax_read_scope` that has met a timeout it sends nothing and
+    Inside an :func:`ax_read_scope` that sends no more reads it sends nothing and
     answers ``(None, -25204)``, and for :data:`AX_NOT_GRANTED` ``(None, -25211)``.
     """
     if elem is AX_NOT_GRANTED:
         return None, AX_ERR_API_DISABLED
-    if not elem or ax_read_timed_out():
+    if not elem or ax_reads_stopped():
         return None, AX_ERR_CANNOT_COMPLETE
     libs = _frameworks()
     out = c_void_p()
@@ -422,7 +444,7 @@ def ax_settable_opt(elem: Any, name: str) -> "bool | None":
     read scope that already timed out, and for :data:`AX_NOT_GRANTED`, it is ``None``
     with no AX call.
     """
-    if not elem or elem is AX_NOT_GRANTED or ax_read_timed_out():
+    if not elem or elem is AX_NOT_GRANTED or ax_reads_stopped():
         return None
     libs = _frameworks()
     out = c_bool(False)
@@ -614,6 +636,104 @@ def ax_retained_elements(elem: Any, name: str, *, limit: int = 0) -> list[Any]:
         ]
 
 
+class AxOrdered(NamedTuple):
+    """An ordered element list: how long it is, the elements kept, which are in view."""
+
+    total: int
+    #: ``(element, position)`` as +1 references, those *around* first, then in order.
+    kept: list[tuple[Any, int]]
+    #: The positions in view, or ``None`` when the app does not say.
+    visible: "frozenset[int] | None"
+    #: Those and the one on each side of every run of them.
+    around: "frozenset[int]" = frozenset()
+
+
+def ax_ordered(elem: Any, name: str, seen: Sequence[str], *, limit: int) -> AxOrdered:
+    """The element array *name* of *elem*, at most *limit* of it, and what is in view.
+
+    *seen* are the attributes that can name the visible subset, best first. One that
+    answers with elements of the list settles it. One that answers with none says that
+    nothing is in view, which is not the same as an attribute the app does not have. The
+    positions come from the array itself (``CFEqual``), so they need no read per element
+    and hold past *limit*. The caller must :func:`release_all` what is kept.
+    """
+    libs = _frameworks()
+    element_type = type_ids().ax_element
+    with ax_owned_attr(elem, name) as (value, err):
+        total = len(cf_array_items(value, limit=1)) if err == AX_ERR_SUCCESS else 0
+        if not total:
+            return AxOrdered(0, [], None)
+        total = int(libs.cf.CFArrayGetCount(value))
+        visible: "list[int] | None" = None
+        for attribute in seen:
+            with ax_owned_attr(elem, attribute) as (shown, shown_err):
+                if shown_err != AX_ERR_SUCCESS or not cf_is(shown, type_ids().array):
+                    continue
+                items = cf_array_items(shown, limit=limit)
+                found: list[int] = []
+                for item in items:
+                    at = cf_array_index(value, item, start=found[-1] + 1 if found else 0)
+                    if at >= 0:
+                        found.append(at)
+            if found:
+                visible = found
+                break
+            if not items:
+                visible = []
+        near = {at + step for at in visible or () for step in (-1, 0, 1)}
+        taken = {at for at in near if 0 <= at < total}
+        first = sorted(taken)
+        others = (at for at in range(total) if at not in taken)
+        positions = [*first, *itertools.islice(others, max(0, limit - len(first)))][:limit]
+        kept = [(libs.cf.CFArrayGetValueAtIndex(value, at), at) for at in positions]
+        return AxOrdered(
+            total,
+            [
+                (ax_bound(libs.cf.CFRetain(item)), at)
+                for item, at in kept
+                if cf_is(item, element_type)
+            ],
+            None if visible is None else frozenset(visible),
+            frozenset(taken),
+        )
+
+
+def ax_elements_outside(
+    elem: Any, names: Sequence[str], holder: Any, rows: str, *, limit: int
+) -> "tuple[list[Any], bool]":
+    """The elements in *elem*'s arrays *names* that are not in *holder*'s array *rows*.
+
+    At most *limit* of them, each once, as +1 references, and whether there were more. No
+    more than :data:`MAX_ARRAY_SCAN` entries of an array are looked at, and none once the
+    open scope sends no more reads: each can cost a search of all the rows.
+    """
+    libs = _frameworks()
+    element_type = type_ids().ax_element
+    out: list[Any] = []
+    more = False
+    with ax_owned_attr(holder, rows) as (known, known_err):
+        listed = known_err == AX_ERR_SUCCESS and cf_is(known, type_ids().array)
+        for name in names:
+            with ax_owned_attr(elem, name) as (value, err):
+                items = cf_array_items(value, limit=MAX_ARRAY_SCAN + 1) if not err else []
+                more = more or len(items) > MAX_ARRAY_SCAN
+                start = 0
+                for item in items[:MAX_ARRAY_SCAN]:
+                    if ax_reads_stopped():
+                        return out, True
+                    at = cf_array_index(known, item, start=start) if listed else -1
+                    if at >= 0:
+                        start = at + 1
+                        continue
+                    if not cf_is(item, element_type) or any(same_element(item, o) for o in out):
+                        continue
+                    if len(out) >= limit:
+                        more = True
+                        break
+                    out.append(ax_bound(libs.cf.CFRetain(item)))
+    return out, more
+
+
 def retain(ref: Any) -> Any:
     """``CFRetain(ref)`` and return it — for a reference that must outlive its owner.
 
@@ -663,7 +783,7 @@ def ax_actions(elem: Any, *, limit: int = 0) -> tuple[str, ...]:
     name is arbitrary app-controlled text, not the ``AX*`` identifier one expects.
     ``()`` with no AX call for :data:`AX_NOT_GRANTED`.
     """
-    if not elem or elem is AX_NOT_GRANTED or ax_read_timed_out():
+    if not elem or elem is AX_NOT_GRANTED or ax_reads_stopped():
         return ()
     libs = _frameworks()
     out = c_void_p()

@@ -20,6 +20,7 @@ from kiro_crew.computer_use.macos_ffi_bind import (
     K_CF_NUMBER_DOUBLE,
     K_CF_NUMBER_SINT32,
     K_CF_STRING_ENCODING_UTF8,
+    CFRange,
     _frameworks,
     type_ids,
 )
@@ -120,6 +121,22 @@ def cf_array_items(ref: Any, *, limit: int = 0) -> list[Any]:
     if limit > 0:
         count = min(count, limit)
     return [libs.cf.CFArrayGetValueAtIndex(ref, i) for i in range(count)]
+
+
+def cf_array_index(ref: Any, item: Any, *, start: int = 0) -> int:
+    """Where *item* is in the CFArray *ref* by ``CFEqual``, looked for from *start* on.
+
+    ``-1`` when it is not in it. The part before *start* is looked at last, so a caller
+    that walks two arrays of one order finds each item at once.
+    """
+    cf = _frameworks().cf
+    count = int(cf.CFArrayGetCount(ref))
+    start = min(max(start, 0), count)
+    for first, length in ((start, count - start), (0, start)):
+        at = cf.CFArrayGetFirstIndexOfValue(ref, CFRange(first, length), item) if length else -1
+        if at >= 0:
+            return int(at)
+    return -1
 
 
 def cf_number_int(ref: Any) -> "int | None":

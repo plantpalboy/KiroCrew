@@ -7,7 +7,9 @@ their fake accessibility trees, in a tree that fits one reply and in one that do
 
 from __future__ import annotations
 
+import base64
 import dataclasses
+import random
 import re
 from dataclasses import replace
 from typing import Any, Callable
@@ -553,6 +555,7 @@ class TestEveryTextThatLeaves:
         "Snapshot.heading": "made from the app and the titles, tested as those",
         "Snapshot.elements": "its records' fields",
         "Snapshot.walked": "its records' fields, for comparing",
+        "ElementRec.unread": "a word of ours",
         "ElementRec.traits": "words of ours",
         "ElementRec.identity": "keys",
     }
@@ -611,3 +614,71 @@ class TestEveryTextThatLeaves:
             *("index", "role", "subrole", "words", "label", "held", "name", "actions"),
             *("enabled", "secure", "toggles", "on"),
         }, "a new field of a structured row needs its place in the test above"
+
+
+def _random(size: int, seed: int = 0) -> str:
+    return base64.b64encode(random.Random(seed).randbytes(size)).decode()
+
+
+class TestAKeyThatNothingOpens:
+    """Rows of a list that were left unread can hold its first line."""
+
+    _LONG, _MORE, _SHORT = _random(48), "A" * 63 + "=", "c2hvcnQ"
+
+    def _left(self, *rows: tuple[str, ...], gap_at: int = 0) -> list[str]:
+        unread = ["above" if at >= gap_at else "" for at in range(len(rows))]
+        return [row[-1] for row in credential_fields.without_unread_context(rows, unread)]
+
+    def test_its_lines_go_and_the_row_after_them_stays(self):
+        rows = [("", self._LONG), ("", ""), ("", self._MORE), ("", self._SHORT), ("", _END)]
+        gone = credential_fields.WITHHELD
+        assert self._left(*rows, ("", "Next")) == [gone, "", gone, gone, _END, "Next"]
+        assert self._left(*rows[:3], ("", "Backup")) == [gone, "", gone, "Backup"]
+
+    def test_the_rest_of_it_in_one_text(self):
+        rest = f"{self._LONG}\n{self._SHORT}\n{_END}\nAfter it."
+        assert self._left(("", rest)) == [f"{credential_fields.WITHHELD}\n{_END}\nAfter it."]
+        left = self._left(("", self._LONG), ("", f"{self._SHORT}\n{_END}"))
+        assert left == [credential_fields.WITHHELD, f"{credential_fields.WITHHELD}\n{_END}"]
+
+    def test_its_last_line_alone_goes_when_its_end_follows(self):
+        assert self._left(("", self._SHORT), ("", _END)) == [credential_fields.WITHHELD, _END]
+        assert self._left(("", self._SHORT), ("", "Next")) == [self._SHORT, "Next"]
+
+    def test_a_quoted_line(self):
+        assert self._left(("", f'"{self._LONG}",')) == [credential_fields.WITHHELD]
+
+    def test_a_block_that_is_opened_is_left_to_the_detector(self):
+        rows = [("", f"{_BEGIN}\n{self._LONG}"), ("", self._MORE), ("", _END), ("", "Next")]
+        assert self._left(*rows) == [row[-1] for row in rows]
+
+    def test_a_list_read_from_its_first_row_is_left_alone(self):
+        assert self._left(("", self._LONG), ("", "Row"), gap_at=1) == [self._LONG, "Row"]
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Meeting",
+            "Screenshot",
+            "Quarterly-planning",
+            "s3cr-t.oken",
+            f"See {_random(48)}",
+            "Projects/2026/CustomerMeetings/QuarterlyReview/ActionItems",
+            "testAnUnreadRowAboveTheVisibleOnesIsNamedInTheNote2",
+            "3f786850e387550fdab836ed7e6dc881de23001b",
+            "https://example.com/Teams/Channel/General/2026/12/Notes",
+            "Rindfleischetikettierungsueberwachungsaufgabe",
+        ],
+    )
+    def test_an_ordinary_text_stays(self, text: str):
+        assert self._left(("", text), ("", text), ("", "Two words")) == [text, text, "Two words"]
+
+    @pytest.mark.parametrize("line", ["A" * 64, "abCDefGHijKL" * 6, f"{'x' * 63}="])
+    def test_a_line_needs_no_digit_to_be_one_of_a_key(self, line: str):
+        assert self._left(("", line)) == [credential_fields.WITHHELD]
+
+    def test_a_block_opened_above_unread_rows_does_not_stand_for_what_follows(self):
+        opened = f"{_DASHES}BEGIN CERTIFICATE{_DASHES}"
+        rows = [("", opened), ("", "not known"), ("", self._LONG)]
+        left = credential_fields.without_unread_context(rows, ["", "beside", "above"])
+        assert left[2] == ("", credential_fields.WITHHELD)

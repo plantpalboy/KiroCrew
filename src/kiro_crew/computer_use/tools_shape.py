@@ -198,6 +198,8 @@ def _element_payload(elem: ElementRec) -> dict[str, Any]:
         "walk_position": elem.walk_position,
         "containers": elem.containers,
         "identity": elem.identity,
+        "place": elem.place,
+        "unread": elem.unread,
     }
 
 
@@ -213,6 +215,7 @@ def _element_from_payload(entry: Mapping[str, Any]) -> ElementRec:
     walk_position = entry.get("walk_position")
     identity = entry.get("identity")
     containers = entry.get("containers")
+    place = entry.get("place")
     if not isinstance(containers, (list, tuple)):
         containers = ()
     return ElementRec(
@@ -235,6 +238,8 @@ def _element_from_payload(entry: Mapping[str, Any]) -> ElementRec:
         walk_position=walk_position if isinstance(walk_position, int) else -1,
         containers=tuple(i for i in containers if isinstance(i, int)),
         identity=identity if isinstance(identity, tuple) and len(identity) == 2 else None,
+        place=tuple(place) if isinstance(place, (list, tuple)) else (),
+        unread=str(entry.get("unread") or ""),
     )
 
 

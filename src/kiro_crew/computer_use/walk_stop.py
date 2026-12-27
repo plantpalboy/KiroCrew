@@ -28,6 +28,10 @@ TIME = "time"
 CHILDREN = "children"
 #: The app did not list the children of an element.
 UNREAD = "unread"
+#: Rows outside a list's view were left out, since the app was slow to list them.
+ROWS = "rows"
+#: The same, and a column of such a list was not finished either.
+COLUMNS = "columns"
 #: Only the depth limit cut the walk, which :data:`DEPTH_NOTE` already says.
 DEPTH = "depth"
 
@@ -49,6 +53,17 @@ _NOTES = {
         "[tree truncated at {count} nodes: an element lists more children than one "
         "read takes, so the rest of that list is not shown]"
     ),
+    ROWS: (
+        "[tree truncated at {count} nodes: the app is slow to list rows that are scrolled "
+        "out of view, so {pending} were not read. What is in view is all here; scroll a "
+        "list to read its other rows]"
+    ),
+    COLUMNS: (
+        "[tree truncated at {count} nodes: the app is slow to list rows that are scrolled "
+        "out of view, so {pending} were not read, nor were all columns of their list. The "
+        "rows in view are here; scroll a list to read its other rows. A control that only a "
+        "column has can be missing]"
+    ),
     UNREAD: (
         "[tree truncated at {count} nodes: the app did not list the children of an "
         "element, so they are not shown. A new read may reach them]"
@@ -68,6 +83,8 @@ def reason(
     full: bool,
     timed_out: bool,
     capped: bool,
+    rows: bool = False,
+    columns: bool = False,
     unread: bool = False,
     depth: bool = False,
 ) -> str:
@@ -83,6 +100,8 @@ def reason(
         return NODES
     if timed_out:
         return TIME
+    if rows:
+        return COLUMNS if columns else ROWS
     if capped:
         return CHILDREN
     if unread:

@@ -983,6 +983,8 @@ class TestTheCeilingRoundTripIsLossless:
             walk_position=7,
             containers=(3, 1),
             identity=("key of its title", "key of its value"),
+            place=(0, 4),
+            unread="above",
         )
         bare = ElementRec(index=0, role="")
         defaulted = [

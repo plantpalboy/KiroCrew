@@ -894,6 +894,23 @@ more. When it still finds something, each text goes through it alone, and is sho
 when that is what the policy leaves of it among the others too. So a match over several
 texts takes every one it touches.
 
+A macOS list is read from the top, in order, while an installed credential policy does not
+say that each of its rules needs only one text (`rules_read_one_text`,
+[platform-context](platform-context.md)), since such a rule can need the row above one in
+view (`policy.may_need_the_row_above`).
+A row beside another can say what that one holds: a header whose token stands in the row
+below, the ID an access key goes with. So the rows in view are read with the row on each
+side of them, in order, and a walk stopped by its time, its node budget or the child cap
+has read the row above any row it lists, as when it reads from the top. Of those two extra
+rows nobody knows what stands on their other side. A row right below an unread one, and a
+row out of view right above one, is searched for credentials with the others and then
+shown as `[not shown: the row beside it was not read]`. The walk marks each part of a row
+by the row's position in its list (`ElementRec.unread`, `walk_lists_macos.Unread`), so a
+row container that is left out of the tree does not matter. A key can start further up. So
+in every row below unread ones a whole text of nothing but base64 lines is withheld when
+one has 64 characters or more, as every line of a key but its last, and a shorter one when
+the END line of a private key follows (`credential_fields.without_unread_context`).
+
 A part of a credential can be selected alone, so the walk hands over the text the
 selection lies in as well (`Snapshot.selected_from`, not kept): the focused element's
 value on macOS, on Linux `READ_END` characters on each side. When that text, or the rows,
@@ -2831,6 +2848,45 @@ duplicated row is worse than a missing one, because the model would address two
 indices believing they are two different rows. `MAX_CHILDREN_PER_NODE` bounds the
 **merged** list, so three collections cannot together exceed what one was allowed to.
 
+**A list's visible rows come first, and its other rows last** (`walk_lists_macos.py`). An
+app can build a list row only when it is read: Notes, hidden, took 560 ms for a row out of
+view and 6 ms for a visible one, so a walk in row order spent all of `MAX_WALK_SECS` on
+the list and never reached the note beside it. No single attribute is the slow one; every
+read of such a row is. `children_of_list` therefore reads a row-bearing container as two
+things. The whole ordered list is `AXRows`, or `AXChildren` for a list that has none. What
+is in view is `AXVisibleRows`, or `AXVisibleChildren`; an attribute that answers with
+nothing says that nothing is in view, and one the app does not have says nothing, so all
+rows count as in view. Positions come from the array (`CFArrayGetFirstIndexOfValue`), with
+no read per row. One allowance of `MAX_CHILDREN_PER_NODE` holds for the container: the
+rows in view with the row on each side of them, then the children that are no rows (a
+header, a column), then the other rows in order.
+
+The walk lists the rows in view in place, then the rest of the window, then the other
+rows, then the columns of such a list, which hold the same rows. The last two get at most
+`MAX_UNSEEN_ROWS_SECS` (1 s) together. A list with no row out of view is walked as any
+other container, its columns included. When that runs out, `walk_stop` is `rows`, or
+`columns` when a column was not finished either, and the note says how many rows were not
+read, those past the allowance included, and to scroll the list. The tree is then
+`truncated`, so no screenshot is taken, as after any cut. Either deadline is also asked
+before every accessibility read (`macos_ffi.ax_stop_reads_when`), so a node with many slow
+reads cannot run far past it; a node cut there is left out.
+
+Rows out of view are numbered after everything else, so an index in view does not depend
+on how many of them were read. The records are returned in the window's own order, so a
+tree's indices need not rise from line to line, and a changed-rows refresh names a range
+of gone rows only when their indices make one. Scrolling a list changes what an index
+names, and rows and their cells have no title to tell them by. So from the first list
+with rows left for later on, each record carries `ElementRec.place`: the position among
+its parent's children of every element above it and its own, in the whole lists. An inner
+row carries its outer row's, and a control beside the list its own. `render.fingerprint`
+includes it, so an action on an index from before the scroll is refused as drift. The
+lookup walks the same way, but gives the rows out of view the whole of `MAX_WALK_SECS`.
+
+A window on another Space is walked the same way, and where it is, is asked before the
+first of these reads and after the last. Typing compares two readings of a window by the
+records before the first row out of view (`WalkStats.settled`), since the number of those
+rows depends on how fast the app was.
+
 **A container's later children keep rows** (`SIBLING_ROWS_HELD`). The macOS walk is
 depth-first, so a window whose first child is a deep subtree (a long sidebar, a table)
 would spend the whole `max_tree_nodes` budget on it, leaving the toolbar buttons and
@@ -3660,7 +3716,8 @@ Windows walks record one code on `Snapshot.walk_stop` through `walk_stop.reason`
 what lifts the cut first: a full node budget (`nodes`); the walk's `MAX_WALK_SECS`
 time limit before the budget was full (`time`, with `Snapshot.walk_pending`, the
 branches of the tree it had not read: macOS stack entries, or Windows elements whose
-children it had not read); a child list at `MAX_CHILDREN_PER_NODE` (`children`); on
+children it had not read); list rows out of view the macOS walk had no time for
+(`rows`); a child list at `MAX_CHILDREN_PER_NODE` (`children`); on
 Windows, a provider that did not list an element's children (`unread`); and on
 Windows the depth limit alone (`depth`, which `DEPTH_NOTE` already explains, so no
 truncation line is added). A full budget comes first because the rows shown end there
@@ -12101,6 +12158,7 @@ Pinned by `test_desktop_agent_drawing_items.py`, `test_desktop_agent_drawing_chi
 | `computer_use/credential_fields.py` | Takes credentials out of the texts of a tree or an app list, read whole and together, before any is cut |
 | `computer_use/render.py` | Tree/app-list rendering, `fingerprint`, secure placeholder |
 | `computer_use/index.py` | `SnapshotIndex`: TTL, cap, `resolve`, `end_turn`, the shared index's sweep of expired entries, drift message, and `ReadAgain`, the drift or stale refusal after which the window is read again |
+| `computer_use/walk_lists_macos.py` | What the macOS walk reads of a list now and what it leaves for the end of the window: `children_of_list`, `children_of_column`, `Reached`, `Later`, `unread_rows` |
 | `computer_use/tree_cut.py` | Which records a tree over `TREE_RESPONSE_BUDGET` shows: `wanted` (their order), `shown_lines` (the rows, and a line for each gap), platform-free |
 | `computer_use/refresh_diff.py` | The changed-rows refresh behind `computer_use.refresh_diff`: `Shown` (the lines one session was shown of one window), `keep`, `refreshed`, the rules and the words (`REPLACED`, `ONLY_CHANGED`, `GONE_ROWS`), platform-free |
 | `computer_use/window_change.py` | Whether a mutating action closed the window it acted on or opened another one of its app, and the dialog that holds a window's input: `read`, `compare`, `with_opened`, `blocker`, `blocked_line`, `with_blocker`, the two calls `tools._run` makes (`held_notes`, `with_named`, which apply `policy.check_app`) and the words (`WINDOW_CLOSED`, `NEW_WINDOW`, `NOT_READ`, `BLOCKED_BY`), platform-free |

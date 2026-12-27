@@ -150,7 +150,10 @@ def _changed_rows(before: Shown, after: Shown, full: str) -> "str | None":
     lines = [CHANGED_ROW.format(line=now[i]) for i in range(common) if was[i] != now[i]]
     lines.extend(ADDED_ROW.format(line=line) for line in now[common:])
     if len(before.rows) > common:
-        first, last = before.rows[common][0], before.rows[-1][0]
+        gone = sorted(row[0] for row in before.rows[common:])
+        first, last = gone[0], gone[-1]
+        if last - first + 1 != len(gone):
+            return None
         if first == last:
             lines.append(GONE_ROW.format(index=first))
         else:

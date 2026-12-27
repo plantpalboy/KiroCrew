@@ -18,12 +18,20 @@ from bisect import bisect_right
 from collections.abc import Sequence
 
 from kiro_crew.computer_use import policy
+from kiro_crew.computer_use.types import UNREAD_BESIDE
 
 #: Stands for a text, or the part of it, that a credential was taken out of.
 WITHHELD = "[REDACTED: credential]"
+#: Stands for a text of a list row while the row beside it was not read: that one can say
+#: what this one holds.
+BESIDE_UNREAD = "[not shown: the row beside it was not read]"
 #: How much of each end of a longer text is searched, so that a document of any size costs
 #: a bounded time. No reply shows as much, and no private key is as long.
 END = 1_000_000
+#: How long a line of a private key is, but for its last.
+_KEY_LINE = 64
+_BEGINS, _ENDS = "-----BEGIN ", "-----END "
+_BASE64 = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=")
 #: One credential: where it starts and ends in the text that was read, and its tag.
 _Span = tuple[int, int, str]
 
@@ -51,6 +59,46 @@ def ends(text: str) -> str:
 def text_key(text: str) -> str:
     """What *text* is told from another by, where the text itself is not kept."""
     return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest() if text else ""
+
+
+def without_unread_context(
+    rows: Sequence[Sequence[str]], unread: Sequence[str]
+) -> list[tuple[str, ...]]:
+    """*rows* without the lines of a private key whose first line may be in an unread row.
+
+    *unread* is ``ElementRec.unread`` of each. Below unread rows a whole text of nothing but
+    base64 lines goes when one is as long as a line of a key, and a shorter one when the
+    END line of a private key follows it. A text with a space or a full stop in it, or a
+    short one, is an ordinary text. A block that a BEGIN line opens is left for
+    :func:`clean_rows`, which knows its end.
+    """
+    kept = [list(row) for row in rows]
+    opened = False
+    last: tuple[list[str], int] | None = None
+    for row, missing in zip(kept, unread):
+        if missing == UNREAD_BESIDE:
+            opened, last = False, None  # what was opened can have ended in an unread row
+        for at, text in enumerate(row):
+            begins, ends_at = text.rfind(_BEGINS), text.rfind(_ENDS)
+            if begins >= 0 or opened:
+                opened = begins > ends_at or (opened and ends_at < 0)
+                last = None
+                continue
+            body, end, rest = text.partition(_ENDS)
+            lines = [bare for line in body.split("\n") if (bare := line.strip().strip("\"'`,;"))]
+            if not missing or not (lines or end):
+                continue
+            closes = "PRIVATE KEY" in rest.partition("\n")[0]
+            key = lines and (closes or max(map(len, lines)) >= _KEY_LINE)
+            if not all(map(_BASE64.issuperset, lines)):
+                last = None
+            elif key:
+                row[at], last = f"{WITHHELD}\n{end}{rest}" if end else WITHHELD, None
+            else:
+                if closes and last is not None:
+                    last[0][last[1]] = WITHHELD
+                last = None if end else (row, at)
+    return [tuple(row) for row in kept]
 
 
 def _clean(texts: list[str]) -> list[str]:

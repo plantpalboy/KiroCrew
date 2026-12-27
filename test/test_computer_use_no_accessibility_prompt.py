@@ -603,6 +603,14 @@ _UNGRANTED_ANSWERS: "dict[str, tuple[Callable[[], Any], Any]]" = {
     "ax_attr": (lambda: macos_ffi.ax_attr(_d(), "AXRole"), (None, _API_DISABLED)),
     "ax_owned_attr": (_owned_attr, (None, _API_DISABLED)),
     "ax_str": (lambda: macos_ffi.ax_str(_d(), "AXTitle"), ""),
+    "ax_ordered": (
+        lambda: macos_ffi.ax_ordered(_d(), "AXRows", ("AXVisibleRows",), limit=5),
+        (0, [], None, frozenset()),
+    ),
+    "ax_elements_outside": (
+        lambda: macos_ffi.ax_elements_outside(_d(), ("AXChildren",), _d(), "AXRows", limit=5),
+        ([], False),
+    ),
     "ax_bool": (lambda: macos_ffi.ax_bool(_d(), "AXEnabled"), True),
     "ax_bool_opt": (lambda: macos_ffi.ax_bool_opt(_d(), "AXFrontmost"), None),
     "ax_switch_opt": (lambda: macos_ffi.ax_switch_opt(_d(), "AXValue"), None),

@@ -654,6 +654,40 @@ class TestAWebPage:
         shot = capture_macos.capture_window_frame(snap, max_px=800, quality=60)
         assert (shot.image_jpeg, shot.page_unseen) == (b"", types.PAGE_OFF_SCREEN)
 
+    def test_a_list_there_is_read_in_the_same_order_between_the_two_looks(
+        self, fakes: _Fakes, parked, monkeypatch
+    ):
+        """Where the window is, is asked before the first row and after the last one."""
+        (window,) = _stage_windows(fakes, [("Plan", _THERE, True)])
+        rows = [_stage_element(fakes, {"role": "AXRow", "title": f"Row {i}"}) for i in range(5)]
+        table = _stage_element(fakes, {"role": "AXTable", "title": "Slides"})
+        fakes.ax.attrs[(table, "AXRows")] = fakes.new_array(rows)
+        fakes.ax.attrs[(table, "AXVisibleRows")] = fakes.new_array(rows[2:4])
+        text = _stage_element(fakes, {"role": "AXTextArea", "value": "The open slide"})
+        fakes.ax.attrs[(window, "AXChildren")] = fakes.new_array([table, text])
+        seen: list[str] = []
+        shown, read = _elsewhere().is_shown, macos_ffi.ax_str
+
+        def reads(element, name):
+            got = read(element, name)
+            if got.startswith(("Row", "The open")):
+                seen.append(got)
+            return got
+
+        def looks(*args):
+            seen.append("look")
+            return shown(*args)
+
+        monkeypatch.setattr(macos_ffi, "ax_str", reads)
+        monkeypatch.setattr(_elsewhere(), "is_shown", looks)
+        snap = snapshot_macos.build_snapshot(_parked_app(), _req())
+        order = ["Row 1", "Row 2", "Row 3", "Row 4", "The open slide", "Row 0"]
+        assert list(dict.fromkeys(seen[1:-1])) == order
+        assert seen[0] == seen[-1] == "look" and snap.app.other_space is True
+        assert [rec.title for rec in snap.elements if rec.role == "AXRow"] == [
+            f"Row {i}" for i in range(5)
+        ]
+
     @pytest.mark.parametrize("before", [[], ["away"]], ids=["not known", "off the screen"])
     def test_a_page_that_came_on_the_screen_during_the_walk_gets_no_picture(
         self, fakes: _Fakes, parked, monkeypatch, before

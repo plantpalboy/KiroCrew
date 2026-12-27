@@ -359,6 +359,12 @@ class CredentialPolicy(Protocol):
 
     Public default = the AKIA/ASIA credential patterns and exfil URL patterns in
     ``security.py``.  The companion adds internal token/cookie regexes.
+
+    An adapter may declare ``rules_read_one_text = True``: each rule it adds knows a
+    credential from one text alone, so it needs no text beside it, such as a label in
+    the row above. A reader that leaves texts out for speed asks
+    (``computer_use.policy.may_need_the_row_above``). Not a member of this protocol:
+    without it, or with any other value, such a reader leaves nothing out.
     """
 
     def redact(self, text: str) -> str: ...
