@@ -1,5 +1,5 @@
 ---
-title: Readable approval card — say why it asked, what each step does, and what cannot be undone
+title: Readable approval card — help a person decide whether to press Allow
 status: draft
 author: buluoray (drafted with an agent session)
 created: 2026-12-27
@@ -18,9 +18,11 @@ Status: draft. Nothing is built and this document changes no code. Code referenc
 
 ## Summary
 
-A person approving a long shell command on a phone sees a wall of text. This RFC proposes a card whose face says one thing first: what will be destroyed. Below it is every step, one quiet line each, with the steps that cannot be undone in red, and the two buttons. The gateway gets this by parsing the real command. No model writes it. The exact command and the reason for the card are one tap away.
+A person stopped in the middle of other work gets an approval card on a phone. They need to decide in seconds whether pressing Allow is safe for them. Today the card shows a wall of command text.
 
-It changes what a card shows. It does not change which calls raise a card or what an approval allows.
+This RFC proposes that the card answer four questions first: why this is being run, whose things it touches, what is lost if it is wrong, and why the person is being asked. Below them is every step with a one-line explanation, including what the scripts it runs do. The gateway computes all of it. No model writes it. The exact command is one tap away.
+
+It does not change which calls raise a card. It changes one thing about an approval: it is void if a script the card read has changed (see Binding the approval to the files).
 
 ## Motivation
 
@@ -41,15 +43,16 @@ The card does not say. From the code, YOLO set from a chat's menu reaches that c
 
 ## Goals
 
-1. On a 390 px wide phone, a person sees within a few seconds what will be destroyed, every step, which steps cannot be undone, which the card could not read, and both buttons.
-2. Every statement in that view is derived from the bytes being approved, or from the gate's own decision.
-3. The exact command, with its line breaks, and the reason for the card are reachable in one tap.
+1. On a 390 px wide phone, the first screen answers the four questions below, in that order.
+2. Every step has one line saying what it does, and a script step lists what the script does.
+3. Every statement is computed from the bytes being approved, the files they run, the gateway's own records, or its own decision. A missing fact is shown as missing.
+4. The exact command, with its line breaks, is one tap away.
 
 ## Non-goals
 
 - Changing which calls ask, how often, or in which mode. The decision that [only the owner adds an approval card](../decisions/2026-12-22-only-the-owner-adds-an-approval-card.md) stands unchanged.
-- Judging a command "safe", or approving anything from the outline.
-- A full shell or Python interpreter. What the parser cannot read is shown as not read.
+- Telling a person that a command or a script is safe, or approving anything from the card's analysis.
+- A full shell or Python interpreter. What cannot be read is shown as not checked, with the reason.
 - A model-written explanation (see Alternatives).
 
 ## Design
@@ -58,54 +61,78 @@ The card does not say. From the code, YOLO set from a chat's menu reaches that c
 
 ![Phone, dark](assets/approval-card-readable/phone-dark.png)
 
-1. **Who.** "“name” wants to", with the name of the background chat.
-2. **Headline.** One large line naming what gets deleted, such as "Delete 1 server and 1 firewall group".
-3. **Every step**, in order, one line each, in aligned columns: number, verb, object. A step that cannot be undone has red text. A step the card could not read ends in "not read".
-4. **One quiet line.** "Red steps cannot be undone", and "Full command ›".
-5. **Reject** and **Allow**, fixed at the card's bottom edge. Allow means allow once.
+1. **Who is asking.** The name of the background chat.
+2. **Why this run.** One large line, such as "Cleanup: delete the server and firewall group this chat created".
+3. **Owner.** Whose things these are, by name. The id is in the step.
+4. **Risk.** Which steps cannot be undone, and what is lost.
+5. **Why asked.** One sentence, such as "YOLO is off for this background chat."
+6. **Every step**, numbered, each with a one-line explanation. A script step lists its sub-steps. A step that cannot be undone has red text.
+7. **View full command**, then **Reject** and **Allow once**. The buttons stay at the card's bottom edge and the steps scroll.
 
-Rows are separated by hairlines only: no stripe down the left of a card or a row, no tinted box per row, no count pills. The face has no reason paragraph. It uses the components of the dashboard's approval card.
-
-"Full command" opens the detail view: why the card appeared (one gateway sentence from a fixed list, linking to the setting that controls it), the agent's stated reason labelled as the agent's words (`stated_reason`), and the full command.
-
-Desktop is the same card, centred.
+Rows are separated by space and hairlines only: no stripe down the left of a card or a row, no tinted box per row, no count pills. Desktop is the same card, centred.
 
 ![Desktop, light](assets/approval-card-readable/desktop-light.png)
 
-The other two renderings: [phone, light](assets/approval-card-readable/phone-light.png) and [desktop, dark](assets/approval-card-readable/desktop-dark.png). The mockups use an illustrative command, and their words are not final.
+The other two renderings: [phone, light](assets/approval-card-readable/phone-light.png) and [desktop, dark](assets/approval-card-readable/desktop-dark.png). The stills show the whole card, taller than a phone screen. They use an illustrative command, names and script contents, and their words are not final.
 
-When the card cannot fill this shape:
+### The four answers
 
-- **Nothing irreversible found.** The headline counts the steps ("Run 7 steps"), and the not-read marks stay. It never says the command is safe.
-- **Many steps.** All are listed. The list scrolls and the buttons stay in view. Red steps keep their order, and the headline names them even while they are out of view.
-
-### What comes from where
-
-| Part | Source | Can the model steer it |
+| Answer | Computed from | When it cannot be computed |
 |---|---|---|
-| Why the card appeared (detail view) | the gate's decline code | no |
-| Step kind, target, marks | a parser over the approved bytes | only by changing the bytes |
-| Cannot be undone | `soft_confirm` catalog rows, plus a small table for local commands that destroy files or history | no |
-| What the agent says | the call's stated reason | yes, so it is labelled, collapsed, and never changes a mark or a button |
-| Full command | the redacted input, as today | it is the request |
+| Why this run | fixed rules over the steps and the ownership result. "Cleanup" needs every irreversible step to delete something this chat created | the line names the effect only ("Delete 1 server and 1 firewall group"), or counts the steps when nothing is irreversible. No purpose is guessed |
+| Owner | the ids in the delete steps, matched exactly against the recorded results of earlier create calls in this chat | "Cannot tell who created this" |
+| Risk | the catalog entry for each irreversible operation, with its fixed sentence on what is lost | "Crew cannot tell what is lost". With no irreversible step found: "No irreversible step was recognised", never "safe" |
+| Why asked | the gate's decline code | "Crew has no recorded reason" |
 
-The model wrote the command and the reason. An explanation written by that model, or by another model reading that text (comments, heredocs and file names included), can be talked into saying "only reads files". A person trusts a system-looking sentence more than a raw command, so a wrong one is worse than none. The headline and the outline are therefore computed, and prose from the agent is shown only as a quotation in the detail view.
+**Owner** has three results:
 
-### The outline
+- **Created by this chat**, with the time and the name the create call gave.
+- **Not created by this chat**, only when the chat's records are complete from its start, and every earlier command and script in it was fully read and made no such thing.
+- **Cannot tell**, in every other case.
 
-A gateway function returns `steps[]` beside `tool_input` on the permission row and the coordinator record: `{kind, verb, target, undo, span}`. It reads with `shell_commands.read_commands(..., heredocs=True)`, the reader `soft_confirm` already uses. That reader splits on live separators and keeps heredoc bodies with their command. `soft_confirm` built on it also finds a cloud verb called through a one-line shell function.
+A create result is what a command printed. A model writes the command, so the record can be faked. It helps a person recognise their own things. It never loosens a gate, and the card says "created by this chat", not "safe to delete".
 
-Kinds: `read`, `write`, `delete`, `network`, `cloud`, `program` (runs a script or inline code) and `unknown`. Sentences are fixed catalog templates, translated like any UI string.
+The agent's stated reason for the call (`stated_reason`) is shown only under "View full command", labelled as the agent's words. It never fills any of the four answers.
 
-Rules that keep it honest:
+### Steps and explanations
 
-- **Unknown is marked.** A step the table does not name is "not read", with its program word. It is never folded away. There is no green mark.
-- **Inline and file programs are not read.** Inline Python shows "Python written in the command, 12 lines. Not read". A script file shows its name and "its code is not in this command". `ssh`, `bash -c`, `eval` and remote-run wrappers say the same.
-- **Nothing is folded or dropped.** Every step has its own line, read-only steps included.
-- **Comments are not shown** in the outline.
-- **A parse failure or a timeout** shows no headline or outline and says "Could not break this command into steps". The full command then opens by default.
-- **Targets are attacker text.** They go through the same redaction and `showInvisible` as the input and draw as inert monospace. A shortened one keeps both ends and expands on tap.
-- **No mark means "nothing known", not "safe".** The "not read" marks are on the same card face as the red steps.
+A gateway function returns `steps[]` beside `tool_input` on the permission row and the coordinator record: `{kind, verb, target, explanation, undo, span, substeps}`. It reads with `shell_commands.read_commands(..., heredocs=True)`, the reader `soft_confirm` already uses. That reader splits on live separators and keeps heredoc bodies with their command.
+
+Kinds: `read`, `write`, `delete`, `network`, `cloud`, `program` and `unknown`. Explanations are fixed catalog templates keyed by the program and verb, translated like any UI string. A command the catalog does not know says "Crew does not know this command" and is marked "Not checked".
+
+- Every step has its own line. Nothing is grouped or dropped.
+- Comments are not shown.
+- Targets are attacker text. They go through the same redaction and `showInvisible` as the input and draw as inert monospace.
+- A parse failure or a timeout shows no steps and says "Could not break this command into steps". The full command then opens by default.
+
+### Reading the scripts
+
+The card reads what a command runs, so it can list sub-steps.
+
+| Script | Where its content comes from |
+|---|---|
+| Inline or heredoc code | the command itself |
+| A file that an earlier step of the same command writes | the command itself, when the written text is there. Otherwise not checked |
+| A file already on this machine | the file |
+
+Shell scripts go through the same reader as the command. For Python and other languages the card reports only recognised delete, write, network, cloud and program-start calls, under the line "Only recognised actions are listed". It never says a script is safe.
+
+A file is read only when all of these hold: its path is literal in the command; it is a regular file, opened without following a link (`open_regular_nofollow`); its resolved path is not protected (`is_sensitive_path`), checked before opening; it is under 256 KB; and it is at most one script deep from the command. The number of files per command is capped. The gateway reads it off the event loop.
+
+Script content never appears on the card. Only operation kinds and redacted targets do. Credential and other protected paths are never opened for this.
+
+Otherwise the step shows "Not checked" and one reason: the path is decided at run time; the file is on another machine or in another environment; it is protected; it is too large; it is missing or not a regular file; or scripts are nested too deeply.
+
+### Binding the approval to the files
+
+The gateway records a hash of each file it read. When the person presses Allow once, it reads them again. If one changed or disappeared, that approval is void and a new card is raised.
+
+This has limits, and the RFC does not hide them:
+
+- A file can still change between the second read and the moment the shell opens it.
+- An earlier step of the same command can change a later script in ways the card cannot see.
+- Imported modules, sourced files past the depth limit, and programs a script starts are not hashed.
+- "Recognised actions" is not every action. Code can hide what it does.
 
 ### Other card defects
 
@@ -113,7 +140,7 @@ These need no design decision and can ship first as ordinary fixes: never print 
 
 ### Where it applies
 
-The chat `ApprovalCard`, both `CrewApprovalCards` forms (full and compact) and the notification card. Channel cards, Slack included, get the headline and the steps in a later step.
+The chat `ApprovalCard`, both `CrewApprovalCards` forms (full and compact) and the notification card. Channel cards, Slack included, get the four answers and the steps in a later step.
 
 ## Earlier work this builds on
 
@@ -125,33 +152,34 @@ The chat `ApprovalCard`, both `CrewApprovalCards` forms (full and compact) and t
 
 ## Security considerations
 
-- The outline is a reading aid. No gate, grant or audit reads it.
-- The main risk is a wrong outline: a person approves because a destructive step was not marked. Mitigations: unread steps are marked on the face, nothing is marked green, the full command is one tap away, and a test corpus requires every catalog row in each wrapper form to produce a delete or cloud mark, or "Not read".
-- Redaction runs before the outline is built, so a target never holds bytes the card's input hides.
-- Parsing runs off the event loop within the reader's own re-read budget.
+- The analysis is a reading aid. No gate or grant reads it. The only new gate effect is the hash check, which can only void an approval.
+- Reading a file that a command names is new gateway file access. The rules under Reading the scripts apply before any byte is read.
+- The main risk is a wrong card: a person approves because a destructive action was not marked. Mitigations: missing facts are shown as missing, nothing is marked safe, the full command is one tap away, and a test corpus requires every catalog row in each wrapper form to produce a delete or cloud mark, or "Not checked".
+- Redaction runs before the card is built, so it never shows bytes the card's input hides.
 
 ## Rollout
 
 1. Fix the card defects above.
-2. Carry the gate's reason to every card form (closes #57182 for the relayed cards).
-3. Add the outline and the new card face for shell calls.
-4. Extend to channel cards.
+2. Put the reason for the card on every card form (closes #57182 for the relayed cards).
+3. Add the steps and explanations, then the risk line.
+4. Read inline and local scripts, with the hash check.
+5. Add the owner answer and the "why this run" rules.
+6. Extend to channel cards.
 
 ## Alternatives considered
 
 - **A model explains the command.** Rejected for the default view, for the reason in "What comes from where". An on-demand "Explain" button is not proposed either.
-- **Syntax highlighting only.** Cheap, but it does not answer what cannot be undone.
+- **Syntax highlighting only.** Cheap, but it does not answer any of the four questions.
+- **Not reading scripts.** Simpler and needs no file access, but the step that matters most then says nothing.
 - **Ask the agent to write shorter commands.** It depends on the agent. The card must work for any command.
-- **Hide the raw command behind the outline entirely.** Rejected: the person approves bytes, not a summary.
+- **Hide the raw command behind the analysis entirely.** Rejected: the person approves bytes, not a summary.
 
 ## Proposed answers
 
-- **One press, also for a step that cannot be undone.** No second tap. The headline and the red steps carry the warning.
+- **One press, also for a step that cannot be undone.** No second tap. The risk line and the red steps carry the warning.
 - **No button that asks a model to explain.**
-- **A script written inside the command is "Not read"**, with its line count. The full text stays one tap away.
-
-Nothing in this RFC changes when a card appears.
+- **Scripts are read** as described above, and an approval is void when a read file changes.
 
 ## Decided
 
-- **A chat's YOLO should cover the background chats it creates.** A separate change does that, not this RFC. The reason sentence therefore states only the mode of the chat that asks, and never says that another chat's YOLO cannot reach it.
+- **A chat's YOLO should cover the background chats it creates.** A separate change does that, not this RFC. The "Why asked" sentence therefore states only the mode of the chat that asks, and never says that another chat's YOLO cannot reach it.
