@@ -53,7 +53,7 @@ There is no mode or setting. The same card serves all three.
 
 | Reader | What they use | What they see |
 |---|---|---|
-| Reads raw commands fast | the code lines | the command with its line breaks, comments left out |
+| Reads raw commands fast | the Raw tab | the command as sent |
 | Knows most commands, has no time | the step headings | the four answers, then every step's effect |
 | Knows no commands and trusts the agent, so presses Allow on anything | the confirm button | when something cannot be undone, the button says what it does ("Delete 1 server"), not "Allow" |
 
@@ -64,7 +64,7 @@ The third reader may read nothing else, so the button carries the loss. It adds 
 1. On a 390 px wide phone, the first screen answers the four questions, in that order, and the steps start below them.
 2. A person who knows no shell commands can follow the steps and check any of them.
 3. Every statement is computed from the bytes being approved, the files they run, the gateway's own records, or its own decision. A missing fact is shown as missing.
-4. The command, with its line breaks and without its comments, is on the card.
+4. The command is on the card twice: without its comments in Visual, and as sent in Raw.
 
 ## Non-goals
 
@@ -81,11 +81,13 @@ The third reader may read nothing else, so the button carries the loss. It adds 
 
 **Conclusion.** The name of the background chat, then one large line for why this run, then three labelled rows: owner, risk and why asked.
 
-**The editor view.** It shows the command itself in code blocks, in a monospace font, with line numbers and syntax colours. Above each step's block a heading says what it will do: "Write script last.sh (replaces any file of that name)", "Permanently delete server crew-verify-box". A script's actions are listed under it, starting "In the script". No step is folded or grouped. The heading for a step that cannot be undone is red. A step whose content could not be read says "Not checked". The look alone separates these headings from code, and no line on the card explains it. A heading names the effect, not the program that causes it.
+**Two tabs.** Under the "Why asked" row a switch offers Visual and Raw. Visual is the default and is the card described here. Raw is the command text as the agent sent it, comments included. The only change is line breaks added for reading after command separators, never inside quotes or a heredoc. Raw has no buttons in the text, no headings and no popovers. The same redaction and `showInvisible` apply to it. Reject and the confirm button stay under both tabs.
+
+**The editor view.** The Visual tab shows the command itself in code blocks, in a monospace font, with line numbers and syntax colours. Above each step's block a heading says what it will do: "Write script last.sh (replaces any file of that name)", "Permanently delete server crew-verify-box". A script's actions are listed under it, starting "In the script". No step is folded or grouped. The heading for a step that cannot be undone is red. A step whose content could not be read says "Not checked". The look alone separates these headings from code, and no line on the card explains it. A heading names the effect, not the program that causes it.
 
 **Why descriptions sit outside the code.** The agent writes the command, so it can write text that imitates the card. Everything the card says is product UI: the normal UI font, no "#", never on the code background. Everything inside a code block comes from the command or script.
 
-**Comments are not shown.** A comment does nothing when the code runs, and the agent can use one to argue for approval. The card leaves out every comment in the command, in a heredoc body it reads as code, and in script text. Only a comment that the parser for that language identifies is left out. A "#" inside a string, or in heredoc data that is not code, stays. A first-line "#!" is not a comment here, because it picks the program that runs, so it stays. Where no parser can tell, the text stays. Line numbers count the lines shown. The hash check still covers the whole file, comments included.
+**Comments are not shown in Visual.** A comment does nothing when the code runs, and the agent can use one to argue for approval. The card leaves out every comment in the command, in a heredoc body it reads as code, and in script text. Only a comment that the parser for that language identifies is left out. A "#" inside a string, or in heredoc data that is not code, stays. A first-line "#!" is not a comment here, because it picks the program that runs, so it stays. Where no parser can tell, the text stays. Line numbers count the lines shown. The hash check still covers the whole file, comments included.
 
 For scripts and code, "every step" means every recognised action.
 
@@ -204,7 +206,7 @@ The chat `ApprovalCard`, both `CrewApprovalCards` forms (full and compact) and t
 
 ## Security considerations
 
-- The agent can write text that imitates the card, in a comment or a string. Comments are not shown. System descriptions never appear inside a code block, and code text never takes system styling.
+- The agent can write text that imitates the card, in a comment or a string. Visual shows no comments, and Raw shows them as plain text with nothing around them that looks like the card. System descriptions never appear inside a code block, and code text never takes system styling.
 - The analysis is a reading aid. No gate or grant reads it. The only new gate effect is the hash check, which can only void an approval.
 - Reading a file that a command names is new gateway file access. The rules under Reading the scripts apply before any byte is read.
 - The main risk is a wrong card: a person approves because a destructive action was not marked. Mitigations: missing facts are shown as missing, nothing is marked safe, the command is on the card, and a test corpus requires every catalog row in each wrapper form to produce a delete or cloud mark, or "Not checked".
