@@ -1,5 +1,5 @@
 ---
-title: Readable approval card — help a person decide whether to press Allow
+title: Readable approval card — let a person check the command before pressing Allow
 status: draft
 author: buluoray (drafted with an agent session)
 created: 2026-12-27
@@ -18,9 +18,15 @@ Status: draft. Nothing is built and this document changes no code. Code referenc
 
 ## Summary
 
-A person stopped in the middle of other work gets an approval card on a phone. They need to decide in seconds whether pressing Allow is safe for them. Today the card shows a wall of command text.
+A person stopped in the middle of other work gets an approval card on a phone. To press Allow they must be able to trust the command. A wall of command text earns no trust, and neither does a count of steps. A person who has never seen `grep` or a script must be able to understand the command and check it.
 
-This RFC proposes that the card answer four questions first: why this is being run, whose things it touches, what is lost if it is wrong, and why the person is being asked. Below them is every step with a one-line explanation, including what the scripts it runs do. The gateway computes all of it. No model writes it. The exact command is one tap away.
+This RFC proposes three layers:
+
+1. **A conclusion**: why this is being run, whose things it touches, what is lost if it is wrong, and why the person is being asked.
+2. **Every step, written as what it will do**, in order, as one connected flow. Nothing is folded. Scripts and inline code are read and their actions are steps too.
+3. **A tap on any step**: the raw line beside a plain description of each part of it.
+
+The gateway computes all of it from the command, the files it runs and its own records. Descriptions come from a rule table in the product, never from the agent or from a model reading the agent's text. What the table does not know is shown as not recognised.
 
 It does not change which calls raise a card. It changes one thing about an approval: it is void if a script the card read has changed (see Binding the approval to the files).
 
@@ -41,10 +47,22 @@ The card was the one a Bot's chat shows for a worker's request (`CrewApprovalCar
 
 The card does not say. From the code, YOLO set from a chat's menu reaches that chat only ([#57144](https://github.com/kirodotdev/KiroCrew/pull/57144), `chat_yolo_reaches`), so YOLO on a Bot's chat does not by itself cover a worker's chat. Some turns also take no grant at all (`turn_grant`, `turn_follows_chat_mode`). Which of these applied to the reported card was not read from a live log. A person cannot be expected to know these rules, so the card has to be able to say which one applied. This describes the code at the commit named above; see Decided for what is to change.
 
+## Three readers, one card
+
+There is no mode or setting. The same card serves all three.
+
+| Reader | What they use | What they see |
+|---|---|---|
+| Reads raw commands fast | "View full command", one tap | the exact command with its line breaks |
+| Knows most commands, has no time | the default view | the four answers, then every step's effect and place |
+| Knows no commands and trusts the agent, so presses Allow on anything | the confirm button | when something cannot be undone, the button says what it does ("Delete 1 server"), not "Allow" |
+
+The third reader may read nothing else, so the button carries the loss. It adds no dialog and no second press.
+
 ## Goals
 
-1. On a 390 px wide phone, the first screen answers the four questions below, in that order.
-2. Every step has one line saying what it does, and a script step lists what the script does.
+1. On a 390 px wide phone, the first screen answers the four questions, in that order, and the steps start below them.
+2. A person who knows no shell commands can follow the steps and check any of them.
 3. Every statement is computed from the bytes being approved, the files they run, the gateway's own records, or its own decision. A missing fact is shown as missing.
 4. The exact command, with its line breaks, is one tap away.
 
@@ -57,23 +75,27 @@ The card does not say. From the code, YOLO set from a chat's menu reaches that c
 
 ## Design
 
-### Layout, top to bottom
+### The three layers
 
 ![Phone, dark](assets/approval-card-readable/phone-dark.png)
 
-1. **Who is asking.** The name of the background chat.
-2. **Why this run.** One large line, such as "Cleanup: delete the server and firewall group this chat created".
-3. **Owner.** Whose things these are, by name. The id is in the step.
-4. **Risk.** Which steps cannot be undone, and what is lost.
-5. **Why asked.** One sentence, such as "YOLO is off for this background chat."
-6. **Every step**, numbered, each with a one-line explanation. A script step lists its sub-steps. A step that cannot be undone has red text.
-7. **View full command**, then **Reject** and **Allow once**. The buttons stay at the card's bottom edge and the steps scroll.
+**Conclusion.** The name of the background chat, then one large line for why this run, then three labelled rows: owner, risk and why asked.
 
-Rows are separated by space and hairlines only: no stripe down the left of a card or a row, no tinted box per row, no count pills. Desktop is the same card, centred.
+**Steps.** Every step the command will take, in order, joined by arrows. Each is written as its effect, not its command name: "Rewrite script last.sh; old content is lost", "Permanently delete server". Each says where it happens, such as this computer or cloud. A script's actions sit indented under the step that runs it. No step is folded, grouped or hidden. A step that cannot be undone has a red border and red text. A step whose content could not be read says "Not checked".
+
+For scripts and code, "every step" means every recognised action, and the card says so under the steps.
+
+**Tapped step.** A sheet shows its raw line, then one row per part: the program, each subcommand, flag and target, each with a plain description. A short name or function defined earlier in the command is described by what it stands for.
+
+![Phone, a tapped step](assets/approval-card-readable/phone-tap.png)
+
+**View full command**, **Reject** and the confirm button sit at the bottom. The buttons stay in view and the rest scrolls. Steps use borders and space only: no stripe down the left of a card or a step, no count pills. Desktop is the same card, centred.
+
+**The confirm button.** With nothing irreversible it reads "Allow once". Otherwise it names what cannot be undone, from the same catalog entries as the risk line, such as "Delete 1 server and 1 firewall group". With more than two kinds it gives the total ("Delete 5 items"). It still allows this call once.
 
 ![Desktop, light](assets/approval-card-readable/desktop-light.png)
 
-The other two renderings: [phone, light](assets/approval-card-readable/phone-light.png) and [desktop, dark](assets/approval-card-readable/desktop-dark.png). The stills show the whole card, taller than a phone screen. They use an illustrative command, names and script contents, and their words are not final.
+The other renderings: [phone, light](assets/approval-card-readable/phone-light.png) and [desktop, dark](assets/approval-card-readable/desktop-dark.png). The stills show the whole card, taller than a phone screen. They use an illustrative command, names and script contents, and their words are not final.
 
 ### The four answers
 
@@ -94,20 +116,43 @@ A create result is what a command printed. A model writes the command, so the re
 
 The agent's stated reason for the call (`stated_reason`) is shown only under "View full command", labelled as the agent's words. It never fills any of the four answers.
 
-### Steps and explanations
+### The steps and the rule table
 
-A gateway function returns `steps[]` beside `tool_input` on the permission row and the coordinator record: `{kind, verb, target, explanation, undo, span, substeps}`. It reads with `shell_commands.read_commands(..., heredocs=True)`, the reader `soft_confirm` already uses. That reader splits on live separators and keeps heredoc bodies with their command.
+A gateway function returns `steps[]` beside `tool_input` on the permission row and the coordinator record: `{kind, place, effect, raw span, parts, undo, substeps}`. It reads with `shell_commands.read_commands(..., heredocs=True)`, the reader `soft_confirm` already uses. That reader splits on live separators and keeps heredoc bodies with their command.
 
-Kinds: `read`, `write`, `delete`, `network`, `cloud`, `program` and `unknown`. Explanations are fixed catalog templates keyed by the program and verb, translated like any UI string. A command the catalog does not know says "Crew does not know this command" and is marked "Not checked".
+Kinds: `read`, `write`, `delete`, `network`, `cloud`, `program` and `unknown`.
 
-- Every step has its own line. Nothing is grouped or dropped.
-- Comments are not shown.
+**The rule table** is data in the product, reviewed like code and translated like any UI string. Its scope:
+
+- programs and their subcommands, such as `grep`, `cd`, `git commit`, `aws ec2 terminate-instances`;
+- their common flags, and what each target position means;
+- shell forms: pipes, redirects, `&&`, loops, variables assigned in the command, short functions;
+- the recognised delete, write, network, cloud and program-start calls of Python and other script languages.
+
+A program the table does not know is a step that says "Not recognised", with its name. A flag or part it does not know is a row that says the same. Nothing is guessed from a name. Comments are not read as descriptions.
+
+- Every command becomes at least one step. Nothing is grouped or dropped.
 - Targets are attacker text. They go through the same redaction and `showInvisible` as the input and draw as inert monospace.
 - A parse failure or a timeout shows no steps and says "Could not break this command into steps". The full command then opens by default.
 
+### How much the table can cover
+
+Measured on 14,841 distinct shell commands that coding agents ran while working on this repository. Only counts were taken. The most used programs and flags were chosen from one random half, and the figures are for the other half.
+
+| Table size (programs / flags) | Single commands whose program is known | Whole runs with every program known | Every program and flag known | Same, and no inline code or script |
+|---|---|---|---|---|
+| 20 / 50 | 79% | 49% | 22% | 16% |
+| 50 / 150 | 92% | 73% | 49% | 37% |
+| 100 / 300 | 96% | 86% | 69% | 49% |
+| 200 / 600 | 99% | 93% | 81% | 56% |
+
+The typical run held 5 commands. Of all runs, 18% held a heredoc, 16% inline code and 23% a script file.
+
+Read these as upper bounds. They count a program or flag as known, not as described well. They do not measure target positions or calls inside scripts. They come from one kind of work. So "Not recognised" will be common at first, and a first table should aim for at least the third row.
+
 ### Reading the scripts
 
-The card reads what a command runs, so it can list sub-steps.
+The card reads what a command runs, so it can list those actions as steps too.
 
 | Script | Where its content comes from |
 |---|---|
@@ -115,7 +160,7 @@ The card reads what a command runs, so it can list sub-steps.
 | A file that an earlier step of the same command writes | the command itself, when the written text is there. Otherwise not checked |
 | A file already on this machine | the file |
 
-Shell scripts go through the same reader as the command. For Python and other languages the card reports only recognised delete, write, network, cloud and program-start calls, under the line "Only recognised actions are listed". It never says a script is safe.
+Shell scripts go through the same reader and rule table as the command. For Python and other languages the card lists only recognised delete, write, network, cloud and program-start calls, under the line "For scripts and code, only recognised actions are listed". It never says a script is safe.
 
 A file is read only when all of these hold: its path is literal in the command; it is a regular file, opened without following a link (`open_regular_nofollow`); its resolved path is not protected (`is_sensitive_path`), checked before opening; it is under 256 KB; and it is at most one script deep from the command. The number of files per command is capped. The gateway reads it off the event loop.
 
@@ -125,7 +170,7 @@ Otherwise the step shows "Not checked" and one reason: the path is decided at ru
 
 ### Binding the approval to the files
 
-The gateway records a hash of each file it read. When the person presses Allow once, it reads them again. If one changed or disappeared, that approval is void and a new card is raised.
+The gateway records a hash of each file it read. When the person presses the confirm button, it reads them again. If one changed or disappeared, that approval is void and a new card is raised.
 
 This has limits, and the RFC does not hide them:
 
@@ -161,7 +206,7 @@ The chat `ApprovalCard`, both `CrewApprovalCards` forms (full and compact) and t
 
 1. Fix the card defects above.
 2. Put the reason for the card on every card form (closes #57182 for the relayed cards).
-3. Add the steps and explanations, then the risk line.
+3. Add the rule table, the steps with tap-to-explain, the risk line and the named confirm button.
 4. Read inline and local scripts, with the hash check.
 5. Add the owner answer and the "why this run" rules.
 6. Extend to channel cards.
@@ -171,12 +216,14 @@ The chat `ApprovalCard`, both `CrewApprovalCards` forms (full and compact) and t
 - **A model explains the command.** Rejected for the default view, for the reason in "What comes from where". An on-demand "Explain" button is not proposed either.
 - **Syntax highlighting only.** Cheap, but it does not answer any of the four questions.
 - **Not reading scripts.** Simpler and needs no file access, but the step that matters most then says nothing.
+- **A summary picture by machine.** It shows what goes where, but it replaces steps with a digest. The person wants what every step will do.
+- **A second dialog for an irreversible step.** A reader who presses Allow on anything presses it twice. The named button says the loss at the one press.
 - **Ask the agent to write shorter commands.** It depends on the agent. The card must work for any command.
 - **Hide the raw command behind the analysis entirely.** Rejected: the person approves bytes, not a summary.
 
 ## Proposed answers
 
-- **One press, also for a step that cannot be undone.** No second tap. The risk line and the red steps carry the warning.
+- **One press, also for a step that cannot be undone.** No second tap. The risk line, the red steps and the named button carry the warning.
 - **No button that asks a model to explain.**
 - **Scripts are read** as described above, and an approval is void when a read file changes.
 
