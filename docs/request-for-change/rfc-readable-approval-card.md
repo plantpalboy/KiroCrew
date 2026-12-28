@@ -83,6 +83,8 @@ The third reader may read nothing else, so the button carries the loss. It adds 
 
 **Two tabs.** Under the "Why asked" row a switch offers Visual and Raw. Visual is the default and is the card described here. Raw is the command text as the agent sent it, comments included. The only change is line breaks added for reading after command separators, never inside quotes or a heredoc. Raw has no buttons in the text, no headings and no popovers. The same redaction and `showInvisible` apply to it. Reject and the confirm button stay under both tabs.
 
+![Phone, the Raw tab](assets/approval-card-readable/phone-raw.png)
+
 **The editor view.** The Visual tab shows the command itself in code blocks, in a monospace font, with line numbers and syntax colours. Above each step's block a heading says what it will do: "Write script last.sh (replaces any file of that name)", "Permanently delete server crew-verify-box". A script's actions are listed under it, starting "In the script". No step is folded or grouped. The heading for a step that cannot be undone is red. A step whose content could not be read says "Not checked". The look alone separates these headings from code, and no line on the card explains it. A heading names the effect, not the program that causes it.
 
 **Why descriptions sit outside the code.** The agent writes the command, so it can write text that imitates the card. Everything the card says is product UI: the normal UI font, no "#", never on the code background. Everything inside a code block comes from the command or script.
