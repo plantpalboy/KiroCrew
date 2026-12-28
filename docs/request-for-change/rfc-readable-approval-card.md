@@ -23,8 +23,8 @@ A person stopped in the middle of other work gets an approval card on a phone. T
 This RFC proposes three layers:
 
 1. **A conclusion**: why this is being run, whose things it touches, what is lost if it is wrong, and why the person is being asked.
-2. **Every step, written as what it will do**, in order, as one connected flow. Nothing is folded. Scripts and inline code are read and their actions are steps too.
-3. **Every step opens**: its exact command, a plain description of each part, and the full text of any script or inline code with a description of each line.
+2. **The command in a code-editor view**: the real command with line numbers and syntax colours, and above each step a comment line that says what it will do. Scripts and inline code are read and their actions are listed too.
+3. **Every known piece is a small button**: a program, flag, path or operator. Hover, focus or tap shows its plain meaning. A script opens in place, in the same style.
 
 The gateway computes all of it from the command, the files it runs and its own records. Descriptions come from a rule table in the product, never from the agent or from a model reading the agent's text. What the table does not know is shown as not recognised.
 
@@ -53,8 +53,8 @@ There is no mode or setting. The same card serves all three.
 
 | Reader | What they use | What they see |
 |---|---|---|
-| Reads raw commands fast | "View full command", one tap | the exact command with its line breaks |
-| Knows most commands, has no time | the default view | the four answers, then every step's effect and place |
+| Reads raw commands fast | the code lines | the exact command with its line breaks |
+| Knows most commands, has no time | the comment lines | the four answers, then every step's effect |
 | Knows no commands and trusts the agent, so presses Allow on anything | the confirm button | when something cannot be undone, the button says what it does ("Delete 1 server"), not "Allow" |
 
 The third reader may read nothing else, so the button carries the loss. It adds no dialog and no second press.
@@ -64,7 +64,7 @@ The third reader may read nothing else, so the button carries the loss. It adds 
 1. On a 390 px wide phone, the first screen answers the four questions, in that order, and the steps start below them.
 2. A person who knows no shell commands can follow the steps and check any of them.
 3. Every statement is computed from the bytes being approved, the files they run, the gateway's own records, or its own decision. A missing fact is shown as missing.
-4. The exact command, with its line breaks, is one tap away.
+4. The exact command, with its line breaks, is on the card.
 
 ## Non-goals
 
@@ -81,21 +81,17 @@ The third reader may read nothing else, so the button carries the loss. It adds 
 
 **Conclusion.** The name of the background chat, then one large line for why this run, then three labelled rows: owner, risk and why asked.
 
-**Steps.** Every step the command will take, in order, joined by arrows. Each is written as its effect, not its command name: "Rewrite script last.sh; old content is lost", "Permanently delete server". Each says where it happens, such as this computer or cloud. A script's actions sit indented under the step that runs it. No step is folded, grouped or hidden. A step that cannot be undone has a red border and red text. A step whose content could not be read says "Not checked".
+**The editor view.** It shows the command itself in a monospace font, with line numbers and syntax colours. Above each step a comment line says what it will do: "Rewrite script last.sh; old content is lost", "Permanently delete server crew-verify-box". A script's actions are comment lines too, starting "In the script". No step is folded or grouped. The comment for a step that cannot be undone is red. A step whose content could not be read says "Not checked". Comment lines are written by the card. They are not part of the command and carry no line number.
 
-For scripts and code, "every step" means every recognised action, and the card says so under the steps.
+For scripts and code, "every step" means every recognised action.
 
-**Opened step.** Any step expands in place to:
+**Buttons in the code.** Each piece the rule table knows is drawn as a small button inside its line: light fill, thin rounded border, space around the text. A button never wraps inside itself. Hover, focus and press change how it looks, and open a popover beside it with the plain meaning. A short name or function defined earlier in the command is described by what it stands for. A phone uses a tap. A piece with no known meaning is plain text, not a button. One hint line above the view says to hover, or on a phone to tap. The buttons use the product's existing chip styling and popover.
 
-- the exact command for that step;
-- one row per part: the program, each subcommand, flag and target, each with a plain description. A short name or function defined earlier in the command is described by what it stands for;
-- for a script or inline code, its full text, numbered, with a description under each line, and the scripts it uses, which open the same way.
+![Phone, a script opened and a popover showing](assets/approval-card-readable/phone-step-open.png)
 
-![Phone, a step opened with its script](assets/approval-card-readable/phone-step-open.png)
+**Scripts.** A script file opens in place under its line, in the same style, with a comment above each of its lines and the list of scripts it uses. Inline code is already part of the command. A line the rule table does not know is shown as written and says "Line not recognised". A script that cannot be read says so and why.
 
-A line the rule table does not know is shown as written and says "Line not recognised". A script that cannot be read says so and why.
-
-**View full command**, **Reject** and the confirm button sit at the bottom. The buttons stay in view and the rest scrolls. Steps use borders and space only: no stripe down the left of a card or a step, no count pills. Desktop is the same card, centred.
+**Reject** and the confirm button sit at the bottom. They stay in view and the rest scrolls. There is no stripe or coloured bar down the left of the card or the code, and there are no count pills. Desktop is the same card, wider and centred.
 
 **The confirm button.** With nothing irreversible it reads "Allow once". Otherwise it names what cannot be undone, from the same catalog entries as the risk line, such as "Delete 1 server and 1 firewall group". With more than two kinds it gives the total ("Delete 5 items"). It still allows this call once.
 
@@ -120,7 +116,7 @@ The other renderings: [phone, light](assets/approval-card-readable/phone-light.p
 
 A create result is what a command printed. A model writes the command, so the record can be faked. It helps a person recognise their own things. It never loosens a gate, and the card says "created by this chat", not "safe to delete".
 
-The agent's stated reason for the call (`stated_reason`) is shown only under "View full command", labelled as the agent's words. It never fills any of the four answers.
+The agent's stated reason for the call (`stated_reason`) is shown only below the editor view, folded, labelled as the agent's words. It never fills any of the four answers.
 
 ### The steps and the rule table
 
@@ -140,7 +136,7 @@ A program the table does not know is a step that says "Not recognised", with its
 
 - Every command becomes at least one step. Nothing is grouped or dropped.
 - Targets are attacker text. They go through the same redaction and `showInvisible` as the input and draw as inert monospace.
-- A parse failure or a timeout shows no steps and says "Could not break this command into steps". The full command then opens by default.
+- A parse failure or a timeout shows the raw command with no comment lines and no buttons, and says "Could not break this command into steps".
 
 ### How much the table can cover
 
@@ -206,15 +202,15 @@ The chat `ApprovalCard`, both `CrewApprovalCards` forms (full and compact) and t
 
 - The analysis is a reading aid. No gate or grant reads it. The only new gate effect is the hash check, which can only void an approval.
 - Reading a file that a command names is new gateway file access. The rules under Reading the scripts apply before any byte is read.
-- The main risk is a wrong card: a person approves because a destructive action was not marked. Mitigations: missing facts are shown as missing, nothing is marked safe, the full command is one tap away, and a test corpus requires every catalog row in each wrapper form to produce a delete or cloud mark, or "Not checked".
+- The main risk is a wrong card: a person approves because a destructive action was not marked. Mitigations: missing facts are shown as missing, nothing is marked safe, the full command is on the card, and a test corpus requires every catalog row in each wrapper form to produce a delete or cloud mark, or "Not checked".
 - Redaction runs before the card is built, so it never shows bytes the card's input hides.
-- Showing script text sends file content to every surface that draws the card. It is sent only when the step is opened, and only to surfaces that may already see the command.
+- Showing script text sends file content to every surface that draws the card. A script's text is sent only when the script is opened, and only to surfaces that may already see the command.
 
 ## Rollout
 
 1. Fix the card defects above.
 2. Put the reason for the card on every card form (closes #57182 for the relayed cards).
-3. Add the rule table, the steps that open, the risk line and the named confirm button.
+3. Add the rule table, the editor view with its buttons, the risk line and the named confirm button.
 4. Read inline and local scripts, show their text line by line, with the hash check.
 5. Add the owner answer and the "why this run" rules.
 6. Extend to channel cards.
@@ -231,7 +227,7 @@ The chat `ApprovalCard`, both `CrewApprovalCards` forms (full and compact) and t
 
 ## Proposed answers
 
-- **One press, also for a step that cannot be undone.** No second tap. The risk line, the red steps and the named button carry the warning.
+- **One press, also for a step that cannot be undone.** No second tap. The risk line, the red comment lines and the named button carry the warning.
 - **No button that asks a model to explain.**
 - **Scripts are read** as described above, and an approval is void when a read file changes.
 
