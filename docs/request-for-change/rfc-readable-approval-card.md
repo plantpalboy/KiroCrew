@@ -37,7 +37,7 @@ The card was the one a Bot's chat shows for a worker's request (`CrewApprovalCar
 
 ### Why it asked although its owner uses YOLO
 
-The card does not say. From the code, YOLO set from a chat's menu reaches that chat only ([#57144](https://github.com/kirodotdev/KiroCrew/pull/57144), `chat_yolo_reaches`), so YOLO on a Bot's chat does not by itself cover a worker's chat. Some turns also take no grant at all (`turn_grant`, `turn_follows_chat_mode`). Which of these applied to the reported card was not read from a live log. A person cannot be expected to know these rules, so the card has to say which one applied.
+The card does not say. From the code, YOLO set from a chat's menu reaches that chat only ([#57144](https://github.com/kirodotdev/KiroCrew/pull/57144), `chat_yolo_reaches`), so YOLO on a Bot's chat does not by itself cover a worker's chat. Some turns also take no grant at all (`turn_grant`, `turn_follows_chat_mode`). Which of these applied to the reported card was not read from a live log. A person cannot be expected to know these rules, so the card has to say which one applied. This describes the code at the commit named above; see Decided for what is to change.
 
 ## Goals
 
@@ -143,8 +143,8 @@ The chat `ApprovalCard`, both `CrewApprovalCards` forms (full and compact) and t
 - **No button that asks a model to explain.**
 - **A script written inside the command is "Not read"**, with its line count. The full text stays one tap away.
 
-Nothing about when a card appears changes.
+Nothing in this RFC changes when a card appears.
 
-## Open questions
+## Decided
 
-1. Should YOLO on a Bot's chat reach its workers' chats? It is out of scope here; the why line makes the present behaviour visible.
+- **A chat's YOLO should cover the background chats it creates.** A separate change does that, not this RFC. The why line therefore states only the mode of the chat that asks, and never says that another chat's YOLO cannot reach it.
