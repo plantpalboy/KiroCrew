@@ -90,8 +90,8 @@ export function QueuedSendLabel({
         if (STARTED.has(next.state)) setNotice(i18nT('sharedCrew.cancel_conflict'))
         else if (ENDED.has(next.state)) setNotice(i18nT('sharedCrew.cancel_conflict_ended'))
       }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : i18nT('sharedCrew.cancel_failed'))
+    } catch {
+      setError(i18nT('sharedCrew.cancel_failed'))
     } finally {
       setBusy(false)
     }

@@ -75,8 +75,8 @@ export function StartNowButton({
       if (!result.ok && result.code !== 'not_queued') setRefusal(result.code)
       void queryClient.invalidateQueries({ queryKey: sharedCrewKeys.work(slotKey) })
       void queryClient.invalidateQueries({ queryKey: sharedCrewKeys.capacity })
-    } catch (e) {
-      setError(e instanceof Error ? e.message : i18nT('sharedCrew.start_now_failed'))
+    } catch {
+      setError(i18nT('sharedCrew.start_now_failed'))
     } finally {
       setBusy(false)
     }
@@ -124,7 +124,7 @@ export function StartNowButton({
             align="start"
             side="bottom"
             collisionPadding={8}
-            className="w-64 max-w-[calc(100vw-2rem)]"
+            className="w-80 max-w-[calc(100vw-2rem)]"
             data-testid="start-now-feedback"
             onOpenAutoFocus={e => e.preventDefault()}
             onCloseAutoFocus={e => e.preventDefault()}

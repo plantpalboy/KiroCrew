@@ -146,6 +146,20 @@ describe('Start now on the queued line', () => {
     expect(queuedAdmissionRow(messages, true, 'w-merged')).toBe(2)
   })
 
+  it('moves the action to the follow-ups a second merged drain admits', () => {
+    const messages = [
+      { role: 'user', content: 'finished turn' },
+      { role: 'user', content: 'follow-up b', meta: { queuedEntryId: 'q-b', sharedCrewWork: 'w-b' } },
+      { role: 'user', content: 'follow-up c', meta: { queuedEntryId: 'q-c', sharedCrewWork: 'w-c' } },
+      { role: 'assistant', content: 'done', meta: { turn_stats: { elapsed_s: 1 } } },
+      { role: 'user', content: 'follow-up d', meta: { queuedEntryId: 'q-d', sharedCrewWork: 'w-d' } },
+      { role: 'user', content: 'follow-up e', meta: { queuedEntryId: 'q-e', sharedCrewWork: 'w-e' } },
+      { role: 'assistant', content: 'merged done', meta: { turn_stats: { elapsed_s: 1 } } },
+      { role: 'user', content: 'later f', meta: { queuedEntryId: 'q-f', sharedCrewWork: 'w-f' } },
+    ] as ChatMessage[]
+    expect(queuedAdmissionRow(messages, true, 'w-merged-2')).toBe(5)
+  })
+
   it('puts the action on the newest message with no parked follow-up', () => {
     const messages = [
       { role: 'user', content: 'earlier' },
@@ -175,6 +189,15 @@ describe('Start now on the queued line', () => {
     await waitFor(() => expect(cancelWork).toHaveBeenCalledWith('w-admission', 7))
   })
 
+  it('shows the translated line, not the exception text, when Cancel throws', async () => {
+    cancelWork.mockRejectedValue(new Error('cancel failed at runtime'))
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel this queued message' }, QUEUE_READ_TIMEOUT))
+    const notice = await findQueueState('queued-send-cancel-error')
+    expect(notice).toHaveTextContent('Cancel failed.')
+    expect(notice).not.toHaveTextContent('cancel failed at runtime')
+  })
+
   it('offers no Cancel when the admission work is absent from the queued items', async () => {
     workRead.mockResolvedValue({ items: [queued] } as never)
     mount()
@@ -199,7 +222,7 @@ describe('Start now on the queued line', () => {
   })
 
   it.each([
-    ['start_now_limit', 'Both early starts are in use. Try again when one ends.'],
+    ['start_now_limit', 'Two turns already started early. Try again when one ends.'],
     ['memory_floor', 'The host cannot confirm enough memory is available. Try again soon.'],
   ] as const)('a %s refusal offers a hand-off and keeps the button', async (code, line) => {
     startNow.mockResolvedValue({ ok: false, code })
@@ -229,6 +252,8 @@ describe('Start now on the queued line', () => {
     mount({ parentClick })
     fireEvent.click(await findQueueState('start-now'))
     const notice = await findQueueState('start-now-error')
+    expect(notice).toHaveTextContent('Start now failed.')
+    expect(notice).not.toHaveTextContent('start failed at runtime')
     parentClick.mockClear()
     fireEvent.click(within(notice).getByRole('button', { name: 'Ask the agent' }))
     expect(parentClick).not.toHaveBeenCalled()
