@@ -1423,6 +1423,7 @@ from kiro_crew.platform.interfaces_runtime import (  # noqa: E402,F401 - re-expo
     DuplexSession,
     Ended,
     FeedbackTrackerProvider,
+    FrontVerifier,
     JailProvider,
     MobileConnectMethod,
     MobileConnectProvider,
@@ -1442,6 +1443,7 @@ from kiro_crew.platform.interfaces_runtime import (  # noqa: E402,F401 - re-expo
     TtsProvider,
     TunnelProvider,
     UtteranceEnd,
+    VerifiedFront,
 )
 from kiro_crew.platform.interfaces_structural import (  # noqa: E402,F401 - re-exported
     AppRegistryPolicy,

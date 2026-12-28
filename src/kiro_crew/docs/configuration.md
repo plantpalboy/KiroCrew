@@ -1696,7 +1696,7 @@ them.
 
 | Variable | Purpose | Default |
 |----------|---------|---------|
-| `KIROCREW_TRUSTED_FRONT_MODE` | `off` or `header`, written exactly so, in lower case with no spaces. Any other value is logged and read as `off`. An LTS build ignores it | unset (`off`) |
+| `KIROCREW_TRUSTED_FRONT_MODE` | `off`, `header` or `signed`, written exactly so, in lower case with no spaces. Any other value is logged and read as `off`. An LTS build ignores it | unset (`off`) |
 | `KIROCREW_TRUSTED_FRONT_PORT` | The port the front connects to, 1024 to 65535. Required when a mode is set. It must differ from the gateway's own port, `dashboard.entry_port` and the SSM listener's port. A value that cannot be served stops the gateway's start and says why | unset |
 | `KIROCREW_TRUSTED_FRONT_BIND` | The one address the port binds, a loopback address. Unset binds `127.0.0.1` and `::1`. Any other address stops the start. `KIROCREW_BIND` does not change this port | unset (loopback) |
 | `KIROCREW_TRUSTED_FRONT_OWNER_SUBJECT` | What your front calls you, the owner. It must match what the front sends exactly, letter case included. Unset, the port lets nobody in | unset |
@@ -1710,6 +1710,12 @@ remote session, but never as someone at this computer: the secrets vault, the
 reveal of a hidden value, Kiro memory and the local sign-in routes stay closed,
 Remote Control cannot be turned off, and no entry grant can be made. No dashboard token, cookie or local secret is read there, and
 signing out is your front's job: the port has no Kiro Crew session to end.
+
+In `signed` mode the front sends a credential instead of a plain name, and a
+verifier that an edition of Kiro Crew supplies checks it; the person must again be
+exactly the owner subject. A live connection ends when that credential expires, or
+after 15 minutes when it has no expiry, and the page connects again. The public
+build ships no verifier, so there `signed` mode lets nobody in.
 
 Risk: in `header` mode any program on this computer that can reach the port can
 send the header, including commands your agents run and app backends. Use it only
