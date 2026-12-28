@@ -96,6 +96,27 @@ def allowed_source_roots(self: ArtifactStore, source_root: str = "") -> list[Pat
     return [strip_extended_length_prefix(r) for r in allowed]
 
 
+#: Whether mapped drives exist here; tests stand in for Windows through it.
+_ON_WINDOWS = os.name == "nt"
+
+
+def _gate_spelling(resolved: str | os.PathLike[str]) -> str:
+    """*resolved* as the descriptor-pinned gates are handed it.
+
+    On Windows a file on a mapped drive resolves to the share the drive is linked
+    to, and the gates refuse that spelling; the drive letter's spelling names the
+    same file over the connection the drive holds, as the skill and session reads
+    hand it (``chat_folders_paths._share_as_drive``). Any other path is unchanged,
+    and off Windows nothing is imported.
+    """
+    path = os.fspath(resolved)
+    if not _ON_WINDOWS:
+        return path
+    from kiro_crew.dashboard.chat_folders_paths import _share_as_drive
+
+    return _share_as_drive(path)
+
+
 def _try_read_source_path(
     self: ArtifactStore, source_path: str, source_root: str = ""
 ) -> str | None:
@@ -173,7 +194,7 @@ def _try_read_source_path(
         # with O_NOFOLLOW and re-verifies the OPENED inode's real path
         # against the same root, so the inode validated is the inode read.
         raw = hooks.safe_read_file_bytes_nolink(
-            str(p),
+            _gate_spelling(p),
             within_root=str(containing),
             max_bytes=MAX_CONTENT_BYTES,
             allow_truncate=True,
@@ -272,7 +293,7 @@ def _source_write_outcome(
             # A pending save's retry is a compare-and-swap on the bytes found at
             # the stamp, so a save the holder makes during the write wins.
             found = hooks.safe_read_file_bytes_nolink(
-                str(p), within_root=str(containing), max_bytes=MAX_CONTENT_BYTES
+                _gate_spelling(p), within_root=str(containing), max_bytes=MAX_CONTENT_BYTES
             )
             if found is None:
                 return "busy" if file_held_open_elsewhere(p) else "refused"
@@ -280,7 +301,11 @@ def _source_write_outcome(
                 return "refused"
             base_hash, max_bytes = hashlib.sha256(found).hexdigest(), MAX_CONTENT_BYTES
         outcome = hooks._pinned_replace(
-            str(p), content, within_root=str(containing), base_hash=base_hash, max_bytes=max_bytes
+            _gate_spelling(p),
+            content,
+            within_root=str(containing),
+            base_hash=base_hash,
+            max_bytes=max_bytes,
         )
         if outcome == "busy":
             logger.info("source_path %r is open in another program; not written yet", source_path)
