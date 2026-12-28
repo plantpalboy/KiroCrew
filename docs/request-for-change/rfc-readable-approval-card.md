@@ -24,7 +24,7 @@ This RFC proposes three layers:
 
 1. **A conclusion**: why this is being run, whose things it touches, what is lost if it is wrong, and why the person is being asked.
 2. **Every step, written as what it will do**, in order, as one connected flow. Nothing is folded. Scripts and inline code are read and their actions are steps too.
-3. **A tap on any step**: the raw line beside a plain description of each part of it.
+3. **Every step opens**: its exact command, a plain description of each part, and the full text of any script or inline code with a description of each line.
 
 The gateway computes all of it from the command, the files it runs and its own records. Descriptions come from a rule table in the product, never from the agent or from a model reading the agent's text. What the table does not know is shown as not recognised.
 
@@ -85,9 +85,15 @@ The third reader may read nothing else, so the button carries the loss. It adds 
 
 For scripts and code, "every step" means every recognised action, and the card says so under the steps.
 
-**Tapped step.** A sheet shows its raw line, then one row per part: the program, each subcommand, flag and target, each with a plain description. A short name or function defined earlier in the command is described by what it stands for.
+**Opened step.** Any step expands in place to:
 
-![Phone, a tapped step](assets/approval-card-readable/phone-tap.png)
+- the exact command for that step;
+- one row per part: the program, each subcommand, flag and target, each with a plain description. A short name or function defined earlier in the command is described by what it stands for;
+- for a script or inline code, its full text, numbered, with a description under each line, and the scripts it uses, which open the same way.
+
+![Phone, a step opened with its script](assets/approval-card-readable/phone-step-open.png)
+
+A line the rule table does not know is shown as written and says "Line not recognised". A script that cannot be read says so and why.
 
 **View full command**, **Reject** and the confirm button sit at the bottom. The buttons stay in view and the rest scrolls. Steps use borders and space only: no stripe down the left of a card or a step, no count pills. Desktop is the same card, centred.
 
@@ -127,6 +133,7 @@ Kinds: `read`, `write`, `delete`, `network`, `cloud`, `program` and `unknown`.
 - programs and their subcommands, such as `grep`, `cd`, `git commit`, `aws ec2 terminate-instances`;
 - their common flags, and what each target position means;
 - shell forms: pipes, redirects, `&&`, loops, variables assigned in the command, short functions;
+- line descriptions for script languages: imports, file, network, cloud and program-start calls, with their arguments;
 - the recognised delete, write, network, cloud and program-start calls of Python and other script languages.
 
 A program the table does not know is a step that says "Not recognised", with its name. A flag or part it does not know is a row that says the same. Nothing is guessed from a name. Comments are not read as descriptions.
@@ -148,11 +155,11 @@ Measured on 14,841 distinct shell commands that coding agents ran while working 
 
 The typical run held 5 commands. Of all runs, 18% held a heredoc, 16% inline code and 23% a script file.
 
-Read these as upper bounds. They count a program or flag as known, not as described well. They do not measure target positions or calls inside scripts. They come from one kind of work. So "Not recognised" will be common at first, and a first table should aim for at least the third row.
+Read these as upper bounds. They count a program or flag as known, not as described well. They do not measure target positions, or calls or lines inside scripts. Line descriptions for scripts are not measured at all, so "Line not recognised" may be the most common line at first. They come from one kind of work. So "Not recognised" will be common at first, and a first table should aim for at least the third row.
 
 ### Reading the scripts
 
-The card reads what a command runs, so it can list those actions as steps too.
+The card reads what a command runs, so it can list those actions as steps and show the text to the person.
 
 | Script | Where its content comes from |
 |---|---|
@@ -160,11 +167,11 @@ The card reads what a command runs, so it can list those actions as steps too.
 | A file that an earlier step of the same command writes | the command itself, when the written text is there. Otherwise not checked |
 | A file already on this machine | the file |
 
-Shell scripts go through the same reader and rule table as the command. For Python and other languages the card lists only recognised delete, write, network, cloud and program-start calls, under the line "For scripts and code, only recognised actions are listed". It never says a script is safe.
+Shell scripts go through the same reader and rule table as the command. The full text is shown when its step is opened. For Python and other languages the card lists only recognised delete, write, network, cloud and program-start calls, under the line "For scripts and code, only recognised actions are listed". It never says a script is safe.
 
 A file is read only when all of these hold: its path is literal in the command; it is a regular file, opened without following a link (`open_regular_nofollow`); its resolved path is not protected (`is_sensitive_path`), checked before opening; it is under 256 KB; and it is at most one script deep from the command. The number of files per command is capped. The gateway reads it off the event loop.
 
-Script content never appears on the card. Only operation kinds and redacted targets do. Credential and other protected paths are never opened for this.
+A script's text goes through the same redaction and `showInvisible` as the input before it reaches the card, and draws as inert monospace. A credential file or other protected path is never opened, so its content never appears. Redaction matches known secret shapes; a secret of another shape written inside a script would be shown to the person approving. Comments are shown as part of the text and are never used as a description.
 
 Otherwise the step shows "Not checked" and one reason: the path is decided at run time; the file is on another machine or in another environment; it is protected; it is too large; it is missing or not a regular file; or scripts are nested too deeply.
 
@@ -201,13 +208,14 @@ The chat `ApprovalCard`, both `CrewApprovalCards` forms (full and compact) and t
 - Reading a file that a command names is new gateway file access. The rules under Reading the scripts apply before any byte is read.
 - The main risk is a wrong card: a person approves because a destructive action was not marked. Mitigations: missing facts are shown as missing, nothing is marked safe, the full command is one tap away, and a test corpus requires every catalog row in each wrapper form to produce a delete or cloud mark, or "Not checked".
 - Redaction runs before the card is built, so it never shows bytes the card's input hides.
+- Showing script text sends file content to every surface that draws the card. It is sent only when the step is opened, and only to surfaces that may already see the command.
 
 ## Rollout
 
 1. Fix the card defects above.
 2. Put the reason for the card on every card form (closes #57182 for the relayed cards).
-3. Add the rule table, the steps with tap-to-explain, the risk line and the named confirm button.
-4. Read inline and local scripts, with the hash check.
+3. Add the rule table, the steps that open, the risk line and the named confirm button.
+4. Read inline and local scripts, show their text line by line, with the hash check.
 5. Add the owner answer and the "why this run" rules.
 6. Extend to channel cards.
 
