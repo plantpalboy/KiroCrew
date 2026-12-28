@@ -23,7 +23,7 @@ A person stopped in the middle of other work gets an approval card on a phone. T
 This RFC proposes three layers:
 
 1. **A conclusion**: why this is being run, whose things it touches, what is lost if it is wrong, and why the person is being asked.
-2. **The command in a code-editor view**: the real command with line numbers and syntax colours, and above each step a comment line that says what it will do. Scripts and inline code are read and their actions are listed too.
+2. **The command in a code-editor view**: the real command with line numbers and syntax colours, and above each step a heading, outside the code, that says what it will do. Scripts and inline code are read and their actions are listed too.
 3. **Every known piece is a small button**: a program, flag, path or operator. Hover, focus or tap shows its plain meaning. A script opens in place, in the same style.
 
 The gateway computes all of it from the command, the files it runs and its own records. Descriptions come from a rule table in the product, never from the agent or from a model reading the agent's text. What the table does not know is shown as not recognised.
@@ -54,7 +54,7 @@ There is no mode or setting. The same card serves all three.
 | Reader | What they use | What they see |
 |---|---|---|
 | Reads raw commands fast | the code lines | the exact command with its line breaks |
-| Knows most commands, has no time | the comment lines | the four answers, then every step's effect |
+| Knows most commands, has no time | the step headings | the four answers, then every step's effect |
 | Knows no commands and trusts the agent, so presses Allow on anything | the confirm button | when something cannot be undone, the button says what it does ("Delete 1 server"), not "Allow" |
 
 The third reader may read nothing else, so the button carries the loss. It adds no dialog and no second press.
@@ -81,7 +81,9 @@ The third reader may read nothing else, so the button carries the loss. It adds 
 
 **Conclusion.** The name of the background chat, then one large line for why this run, then three labelled rows: owner, risk and why asked.
 
-**The editor view.** It shows the command itself in a monospace font, with line numbers and syntax colours. Above each step a comment line says what it will do: "Rewrite script last.sh; old content is lost", "Permanently delete server crew-verify-box". A script's actions are comment lines too, starting "In the script". No step is folded or grouped. The comment for a step that cannot be undone is red. A step whose content could not be read says "Not checked". Comment lines are written by the card. They are not part of the command and carry no line number.
+**The editor view.** It shows the command itself in code blocks, in a monospace font, with line numbers and syntax colours. Above each step's block a heading says what it will do: "Rewrite script last.sh; old content is lost", "Permanently delete server crew-verify-box". A script's actions are listed under it, starting "In the script". No step is folded or grouped. The heading for a step that cannot be undone is red. A step whose content could not be read says "Not checked". One visible line says that the step descriptions are written by the system.
+
+**Why descriptions sit outside the code.** The agent writes the command, so it can write any comment into it, such as "# temporary test box, nothing is lost". A system description drawn as a code comment would look the same, and a person could not tell which one to trust. So everything the card says is product UI: the normal UI font, no "#", never on the code background. Everything inside a code block is the command or script, verbatim. Its own comments are shown muted and never carry system styling or colours.
 
 For scripts and code, "every step" means every recognised action.
 
@@ -89,7 +91,7 @@ For scripts and code, "every step" means every recognised action.
 
 ![Phone, a script opened and a popover showing](assets/approval-card-readable/phone-step-open.png)
 
-**Scripts.** A script file opens in place under its line, in the same style, with a comment above each of its lines and the list of scripts it uses. Inline code is already part of the command. A line the rule table does not know is shown as written and says "Line not recognised". A script that cannot be read says so and why.
+**Scripts.** A script file opens in place under its line, in the same style, with a system description outside the code above each of its lines, and the list of scripts it uses. Inline code is already part of the command. A line the rule table does not know is shown as written and says "Line not recognised". A script that cannot be read says so and why.
 
 **Reject** and the confirm button sit at the bottom. They stay in view and the rest scrolls. There is no stripe or coloured bar down the left of the card or the code, and there are no count pills. Desktop is the same card, wider and centred.
 
@@ -136,7 +138,7 @@ A program the table does not know is a step that says "Not recognised", with its
 
 - Every command becomes at least one step. Nothing is grouped or dropped.
 - Targets are attacker text. They go through the same redaction and `showInvisible` as the input and draw as inert monospace.
-- A parse failure or a timeout shows the raw command with no comment lines and no buttons, and says "Could not break this command into steps".
+- A parse failure or a timeout shows the raw command with no step headings and no buttons, and says "Could not break this command into steps".
 
 ### How much the table can cover
 
@@ -200,6 +202,7 @@ The chat `ApprovalCard`, both `CrewApprovalCards` forms (full and compact) and t
 
 ## Security considerations
 
+- The agent can write text that imitates the card, in a comment or a string. System descriptions never appear inside a code block, and code text never takes system styling.
 - The analysis is a reading aid. No gate or grant reads it. The only new gate effect is the hash check, which can only void an approval.
 - Reading a file that a command names is new gateway file access. The rules under Reading the scripts apply before any byte is read.
 - The main risk is a wrong card: a person approves because a destructive action was not marked. Mitigations: missing facts are shown as missing, nothing is marked safe, the full command is on the card, and a test corpus requires every catalog row in each wrapper form to produce a delete or cloud mark, or "Not checked".
@@ -227,7 +230,7 @@ The chat `ApprovalCard`, both `CrewApprovalCards` forms (full and compact) and t
 
 ## Proposed answers
 
-- **One press, also for a step that cannot be undone.** No second tap. The risk line, the red comment lines and the named button carry the warning.
+- **One press, also for a step that cannot be undone.** No second tap. The risk line, the red step headings and the named button carry the warning.
 - **No button that asks a model to explain.**
 - **Scripts are read** as described above, and an approval is void when a read file changes.
 
