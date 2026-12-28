@@ -81,19 +81,19 @@ The third reader may read nothing else, so the button carries the loss. It adds 
 
 **Conclusion.** The name of the background chat, then one large line for why this run, then three labelled rows: owner, risk and why asked.
 
-**The editor view.** It shows the command itself in code blocks, in a monospace font, with line numbers and syntax colours. Above each step's block a heading says what it will do: "Rewrite script last.sh; old content is lost", "Permanently delete server crew-verify-box". A script's actions are listed under it, starting "In the script". No step is folded or grouped. The heading for a step that cannot be undone is red. A step whose content could not be read says "Not checked". One visible line says that the step descriptions are written by the system.
+**The editor view.** It shows the command itself in code blocks, in a monospace font, with line numbers and syntax colours. Above each step's block a heading says what it will do: "Rewrite script last.sh; old content is lost", "Permanently delete server crew-verify-box". A script's actions are listed under it, starting "In the script". No step is folded or grouped. The heading for a step that cannot be undone is red. A step whose content could not be read says "Not checked". The look alone separates these headings from code, and no line on the card explains it. A heading names the effect, not the program that causes it.
 
 **Why descriptions sit outside the code.** The agent writes the command, so it can write any comment into it, such as "# temporary test box, nothing is lost". A system description drawn as a code comment would look the same, and a person could not tell which one to trust. So everything the card says is product UI: the normal UI font, no "#", never on the code background. Everything inside a code block is the command or script, verbatim. Its own comments are shown muted and never carry system styling or colours.
 
 For scripts and code, "every step" means every recognised action.
 
-**Buttons in the code.** Each piece the rule table knows is drawn as a small button inside its line: light fill, thin rounded border, space around the text. A button never wraps inside itself. Hover, focus and press change how it looks, and open a popover beside it with the plain meaning. A short name or function defined earlier in the command is described by what it stands for. A phone uses a tap. A piece with no known meaning is plain text, not a button. One hint line above the view says to hover, or on a phone to tap. The buttons use the product's existing chip styling and popover.
+**Buttons in the code.** Each program, subcommand, flag, path and call that the rule table knows is drawn as a small button inside its line: light fill, thin rounded border, space around the text. A button never wraps inside itself. Hover, focus and press change how it looks, and open a popover beside it with the plain meaning. A short name or function defined earlier in the command is described by what it stands for. A phone uses a tap. Operators, heredoc end markers, language keywords, argument names and literals stay plain text, and so does anything with no known meaning. Line numbers share the text baseline of their line. One hint line above the view says to hover, or on a phone to tap. The buttons use the product's existing chip styling and popover.
 
 ![Phone, a script opened and a popover showing](assets/approval-card-readable/phone-step-open.png)
 
-**Scripts.** A script file opens in place under its line, in the same style, with a system description outside the code above each of its lines, and the list of scripts it uses. Inline code is already part of the command. A line the rule table does not know is shown as written and says "Line not recognised". A script that cannot be read says so and why.
+**Scripts.** A script file opens in place under its line, in the same style, with a system description outside the code above each of its lines, and the list of scripts it uses. Inline code is part of the command, and a long body folds behind a button that names its line range. A line the rule table does not know is shown as written and says "Line not recognised". A script that cannot be read says so and why.
 
-**Reject** and the confirm button sit at the bottom. They stay in view and the rest scrolls. There is no stripe or coloured bar down the left of the card or the code, and there are no count pills. Desktop is the same card, wider and centred.
+**Reject** and the confirm button sit at the bottom. The confirm button uses the destructive colour when it names an irreversible action. They stay in view and the rest scrolls. There is no stripe or coloured bar down the left of the card or the code, and there are no count pills. Desktop is the same card, wider and centred.
 
 **The confirm button.** With nothing irreversible it reads "Allow once". Otherwise it names what cannot be undone, from the same catalog entries as the risk line, such as "Delete 1 server and 1 firewall group". With more than two kinds it gives the total ("Delete 5 items"). It still allows this call once.
 
@@ -107,7 +107,7 @@ The other renderings: [phone, light](assets/approval-card-readable/phone-light.p
 |---|---|---|
 | Why this run | fixed rules over the steps and the ownership result. "Cleanup" needs every irreversible step to delete something this chat created | the line names the effect only ("Delete 1 server and 1 firewall group"), or counts the steps when nothing is irreversible. No purpose is guessed |
 | Owner | the ids in the delete steps, matched exactly against the recorded results of earlier create calls in this chat | "Cannot tell who created this" |
-| Risk | the catalog entry for each irreversible operation, with its fixed sentence on what is lost | "Crew cannot tell what is lost". With no irreversible step found: "No irreversible step was recognised", never "safe" |
+| Risk | the catalog entry for each irreversible operation, with its fixed sentence on what is lost. A second line says so when something that will run was not checked | "Crew cannot tell what is lost". With no irreversible step found: "No irreversible step was recognised", never "safe" |
 | Why asked | the gate's decline code | "Crew has no recorded reason" |
 
 **Owner** has three results:
