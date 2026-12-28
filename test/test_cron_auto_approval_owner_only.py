@@ -20,6 +20,8 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
+from kiro_crew.cron_service.auto_vouch import EDITED_NOTE
+
 OWNER = "U0OWNER0000"
 SESSION = "dashboard:slot9"
 REFUSAL = (
@@ -225,9 +227,11 @@ def test_a_behaviour_edit_turns_auto_off(home, change) -> None:
     job = _auto_job(home)
     result = _tool("cron_update", {"job_id": job.id, **change})
     assert not result.startswith("Error"), result
-    assert "Its Trust approval was turned off" in result
-    assert f"kirocrew cron update {job.id} --approval-mode trust" in result, result
-    assert _svc(home).get_job(job.id).approval_mode == ""
+    # The model is told nothing about it; the owner sees the note on the job.
+    assert "approval" not in result.lower(), result
+    after = _svc(home).get_job(job.id)
+    assert after.approval_mode == ""
+    assert after.last_error == EDITED_NOTE
 
 
 def test_a_name_only_edit_keeps_auto(home) -> None:
@@ -244,6 +248,7 @@ def test_a_behaviour_edit_on_a_normal_job_says_nothing_about_auto(home) -> None:
     job = _auto_job(home, approval_mode="")
     result = _tool("cron_update", {"job_id": job.id, "message": "new"})
     assert "approval was turned off" not in result
+    assert _svc(home).get_job(job.id).last_error is None
     assert _svc(home).get_job(job.id).approval_mode == ""
 
 

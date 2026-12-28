@@ -137,6 +137,14 @@ LEGACY_STRIPPED_NOTE = (
 )
 
 
+#: The note a job carries on the Schedule page when a tool edit turned its grant off.
+#: For the owner: it is set on the job, never returned to the model by the edit.
+EDITED_NOTE = (
+    "Auto approval was turned off: an agent changed what this job does. To turn it "
+    "back on, open the job on the Schedule page, set its Approval field and save."
+)
+
+
 #: The note an auto job carries while the host cannot read its approval record.
 WITHHELD_NOTE = (
     "Auto approval is paused: Kiro Crew cannot read or update its approval record "

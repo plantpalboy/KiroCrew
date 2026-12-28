@@ -852,15 +852,24 @@ def apply_job_update(
         # In the grant's delivery fingerprint too, like ``thread_ts``.
         job.target_id = kwargs["target_id"] or ""
     if "approval_mode" in kwargs:
+        # Judged on the row under the store lock, so no earlier read can be stale.
+        edited_off = bool(kwargs.get("approval_reset")) and job_modes.is_grant(job.approval_mode)
         job.approval_mode = kwargs["approval_mode"] or ""
-        from kiro_crew.cron_service.auto_vouch import LEGACY_STRIPPED_NOTE, STRIPPED_NOTE
+        from kiro_crew.cron_service.auto_vouch import (
+            EDITED_NOTE,
+            LEGACY_STRIPPED_NOTE,
+            STRIPPED_NOTE,
+        )
 
         # The owner turned a grant back on: the "auto was turned off" note is answered.
         if job_modes.is_grant(job.approval_mode) and job.last_error in (
             STRIPPED_NOTE,
             LEGACY_STRIPPED_NOTE,
+            EDITED_NOTE,
         ):
             job.last_error = None
+        if edited_off:
+            job.last_error = EDITED_NOTE
     if "silent" in kwargs:
         job.silent = bool(kwargs["silent"])
     if "header" in kwargs:
