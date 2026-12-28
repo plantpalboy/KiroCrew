@@ -53,7 +53,7 @@ There is no mode or setting. The same card serves all three.
 
 | Reader | What they use | What they see |
 |---|---|---|
-| Reads raw commands fast | the code lines | the exact command with its line breaks |
+| Reads raw commands fast | the code lines | the command with its line breaks, comments left out |
 | Knows most commands, has no time | the step headings | the four answers, then every step's effect |
 | Knows no commands and trusts the agent, so presses Allow on anything | the confirm button | when something cannot be undone, the button says what it does ("Delete 1 server"), not "Allow" |
 
@@ -64,7 +64,7 @@ The third reader may read nothing else, so the button carries the loss. It adds 
 1. On a 390 px wide phone, the first screen answers the four questions, in that order, and the steps start below them.
 2. A person who knows no shell commands can follow the steps and check any of them.
 3. Every statement is computed from the bytes being approved, the files they run, the gateway's own records, or its own decision. A missing fact is shown as missing.
-4. The exact command, with its line breaks, is on the card.
+4. The command, with its line breaks and without its comments, is on the card.
 
 ## Non-goals
 
@@ -81,9 +81,11 @@ The third reader may read nothing else, so the button carries the loss. It adds 
 
 **Conclusion.** The name of the background chat, then one large line for why this run, then three labelled rows: owner, risk and why asked.
 
-**The editor view.** It shows the command itself in code blocks, in a monospace font, with line numbers and syntax colours. Above each step's block a heading says what it will do: "Rewrite script last.sh; old content is lost", "Permanently delete server crew-verify-box". A script's actions are listed under it, starting "In the script". No step is folded or grouped. The heading for a step that cannot be undone is red. A step whose content could not be read says "Not checked". The look alone separates these headings from code, and no line on the card explains it. A heading names the effect, not the program that causes it.
+**The editor view.** It shows the command itself in code blocks, in a monospace font, with line numbers and syntax colours. Above each step's block a heading says what it will do: "Write script last.sh (replaces any file of that name)", "Permanently delete server crew-verify-box". A script's actions are listed under it, starting "In the script". No step is folded or grouped. The heading for a step that cannot be undone is red. A step whose content could not be read says "Not checked". The look alone separates these headings from code, and no line on the card explains it. A heading names the effect, not the program that causes it.
 
-**Why descriptions sit outside the code.** The agent writes the command, so it can write any comment into it, such as "# temporary test box, nothing is lost". A system description drawn as a code comment would look the same, and a person could not tell which one to trust. So everything the card says is product UI: the normal UI font, no "#", never on the code background. Everything inside a code block is the command or script, verbatim. Its own comments are shown muted and never carry system styling or colours.
+**Why descriptions sit outside the code.** The agent writes the command, so it can write text that imitates the card. Everything the card says is product UI: the normal UI font, no "#", never on the code background. Everything inside a code block comes from the command or script.
+
+**Comments are not shown.** A comment does nothing when the code runs, and the agent can use one to argue for approval. The card leaves out every comment in the command, in a heredoc body it reads as code, and in script text. Only a comment that the parser for that language identifies is left out. A "#" inside a string, or in heredoc data that is not code, stays. A first-line "#!" is not a comment here, because it picks the program that runs, so it stays. Where no parser can tell, the text stays. Line numbers count the lines shown. The hash check still covers the whole file, comments included.
 
 For scripts and code, "every step" means every recognised action.
 
@@ -134,7 +136,7 @@ Kinds: `read`, `write`, `delete`, `network`, `cloud`, `program` and `unknown`.
 - line descriptions for script languages: imports, file, network, cloud and program-start calls, with their arguments;
 - the recognised delete, write, network, cloud and program-start calls of Python and other script languages.
 
-A program the table does not know is a step that says "Not recognised", with its name. A flag or part it does not know is a row that says the same. Nothing is guessed from a name. Comments are not read as descriptions.
+A program the table does not know is a step that says "Not recognised", with its name. A flag or part it does not know is a row that says the same. Nothing is guessed from a name. Comments are never read as descriptions.
 
 - Every command becomes at least one step. Nothing is grouped or dropped.
 - Targets are attacker text. They go through the same redaction and `showInvisible` as the input and draw as inert monospace.
@@ -169,7 +171,7 @@ Shell scripts go through the same reader and rule table as the command. The full
 
 A file is read only when all of these hold: its path is literal in the command; it is a regular file, opened without following a link (`open_regular_nofollow`); its resolved path is not protected (`is_sensitive_path`), checked before opening; it is under 256 KB; and it is at most one script deep from the command. The number of files per command is capped. The gateway reads it off the event loop.
 
-A script's text goes through the same redaction and `showInvisible` as the input before it reaches the card, and draws as inert monospace. A credential file or other protected path is never opened, so its content never appears. Redaction matches known secret shapes; a secret of another shape written inside a script would be shown to the person approving. Comments are shown as part of the text and are never used as a description.
+A script's text goes through the same redaction and `showInvisible` as the input before it reaches the card, and draws as inert monospace. A credential file or other protected path is never opened, so its content never appears. Redaction matches known secret shapes; a secret of another shape written inside a script would be shown to the person approving. Comments are left out as described above.
 
 Otherwise the step shows "Not checked" and one reason: the path is decided at run time; the file is on another machine or in another environment; it is protected; it is too large; it is missing or not a regular file; or scripts are nested too deeply.
 
@@ -202,10 +204,10 @@ The chat `ApprovalCard`, both `CrewApprovalCards` forms (full and compact) and t
 
 ## Security considerations
 
-- The agent can write text that imitates the card, in a comment or a string. System descriptions never appear inside a code block, and code text never takes system styling.
+- The agent can write text that imitates the card, in a comment or a string. Comments are not shown. System descriptions never appear inside a code block, and code text never takes system styling.
 - The analysis is a reading aid. No gate or grant reads it. The only new gate effect is the hash check, which can only void an approval.
 - Reading a file that a command names is new gateway file access. The rules under Reading the scripts apply before any byte is read.
-- The main risk is a wrong card: a person approves because a destructive action was not marked. Mitigations: missing facts are shown as missing, nothing is marked safe, the full command is on the card, and a test corpus requires every catalog row in each wrapper form to produce a delete or cloud mark, or "Not checked".
+- The main risk is a wrong card: a person approves because a destructive action was not marked. Mitigations: missing facts are shown as missing, nothing is marked safe, the command is on the card, and a test corpus requires every catalog row in each wrapper form to produce a delete or cloud mark, or "Not checked".
 - Redaction runs before the card is built, so it never shows bytes the card's input hides.
 - Showing script text sends file content to every surface that draws the card. A script's text is sent only when the script is opened, and only to surfaces that may already see the command.
 
